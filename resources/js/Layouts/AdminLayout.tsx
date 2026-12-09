@@ -11,6 +11,7 @@ import {
     PackagePlus,
     Receipt,
     Settings,
+    ShieldCheck,
     Sparkles,
     Tag,
     Users,
@@ -33,6 +34,7 @@ const navItems = [
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
     { href: '/admin/coupons', label: 'Coupons', icon: Tag },
     { href: '/admin/collections', label: 'Homepage Collections', icon: Sparkles },
+    { href: '/admin/security', label: 'Security & Logs', icon: ShieldCheck },
     { href: '/admin/settings', label: 'Support & Settings', icon: Settings },
 ];
 

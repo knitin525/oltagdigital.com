@@ -387,10 +387,13 @@ export default function AdminSettingsIndex({
                                 1. Scan this QR code in <strong>Google Authenticator</strong> or{' '}
                                 <strong>Authy</strong> (or enter the setup key manually).
                             </p>
-                            <div
-                                className="inline-block rounded-xl bg-white border border-zinc-200 p-3"
-                                dangerouslySetInnerHTML={{ __html: twoFactor.qr_svg }}
-                            />
+                            <div className="inline-block rounded-xl bg-white border border-zinc-200 p-3">
+                                <img
+                                    src={`data:image/svg+xml;utf8,${encodeURIComponent(twoFactor.qr_svg)}`}
+                                    alt="Admin Authenticator 2FA QR Code"
+                                    className="w-48 h-48"
+                                />
+                            </div>
                             {twoFactor.secret && (
                                 <div className="rounded-lg bg-[#F8F9FB] border border-zinc-200 px-3 py-2 text-[11px] font-mono text-zinc-800 break-all">
                                     Setup Key: {twoFactor.secret}

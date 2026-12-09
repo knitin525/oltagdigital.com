@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductFile;
 use App\Services\GoogleDriveService;
+use App\Services\SecurityAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -359,6 +360,10 @@ class AdminProductController extends Controller
                 'is_featured' => false,
             ]);
             $product->delete();
+            app(SecurityAuditService::class)->record('product_archived', 'info', request(), null, [
+                'product_id' => $product->id,
+                'title' => $product->title,
+            ]);
 
             return redirect('/admin/products')->with(
                 'info',
@@ -430,8 +435,8 @@ class AdminProductController extends Controller
             'scheduled_for' => ['nullable', 'date'],
             'is_featured' => ['boolean'],
             'version' => ['nullable', 'string', 'max:40'],
-            'thumbnail' => ['nullable', 'image', 'max:102400'],
-            'preview_files.*' => ['nullable', 'file', 'max:102400'],
+            'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
+            'preview_files.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,mp3,wav,ogg,mp4,webm', 'max:102400'],
             'download_files.*' => ['nullable', 'file', 'max:512000'],
             'upload_to_google_drive' => ['boolean'],
             'google_drive_folder_id' => ['nullable', 'string', 'max:120'],

@@ -1,0 +1,63 @@
+name: Security & Quality Gate
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  security-audit-and-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, fileinfo, gd, mbstring, openssl, pdo_sqlite, zip
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Composer vulnerability audit
+        run: composer audit --no-interaction
+
+      - name: Install NPM dependencies
+        run: npm ci
+
+      - name: NPM vulnerability audit
+        run: npm audit --audit-level=moderate
+
+      - name: Secret leakage scan (tracked files)
+        run: |
+          if git grep -nE '(GOCSPX-[A-Za-z0-9_-]+|rzp_live_[A-Za-z0-9]+|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)' -- ':!SECURITY.md' ':!.github/workflows/security.yml'; then
+            echo "Potential hardcoded secret detected in tracked files!"
+            exit 1
+          fi
+
+      - name: TypeScript check and production Vite build
+        run: |
+          npx tsc --noEmit
+          npm run build
+
+      - name: Run Laravel test suite (including security tests)
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:szfJCfchSCuXRPFyNH8LdB0+g0eUbqB/fX6Usxir+fI=
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+        run: php artisan test

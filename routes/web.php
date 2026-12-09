@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\AdminCouponController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminProductController;
+use App\Http\Controllers\Admin\AdminSecurityController;
 use App\Http\Controllers\Admin\AdminSettingsController;
 use App\Http\Controllers\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Admin\AdminUserController;
@@ -36,23 +37,25 @@ Route::post('/support', [StorefrontController::class, 'submitSupportQuery'])
 // Authentication
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth');
     Route::get('/admin/login', [AuthController::class, 'showAdminLogin'])->name('admin.login');
-    Route::post('/admin/login', [AuthController::class, 'adminLogin'])->name('admin.login.post');
+    Route::post('/admin/login', [AuthController::class, 'adminLogin'])
+        ->middleware('throttle:auth')
+        ->name('admin.login.post');
     Route::get('/two-factor-challenge', [AuthController::class, 'showTwoFactorChallenge'])->name('two-factor.login');
     Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactorChallenge'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:auth')
         ->name('two-factor.verify');
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth');
 });
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 // Cart
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
-Route::post('/cart/add', [CartController::class, 'add'])->name('cart.add');
+Route::post('/cart/add', [CartController::class, 'add'])->middleware('throttle:commerce')->name('cart.add');
 Route::delete('/cart/{cartItem}', [CartController::class, 'remove'])->name('cart.remove');
-Route::post('/cart/apply-coupon', [CartController::class, 'applyCoupon'])->name('cart.apply-coupon');
+Route::post('/cart/apply-coupon', [CartController::class, 'applyCoupon'])->middleware('throttle:commerce')->name('cart.apply-coupon');
 
 // Webhooks (CSRF-exempt in bootstrap/app.php, verified via HMAC signature)
 Route::post('/webhooks/razorpay', [WebhookController::class, 'razorpay'])->name('webhooks.razorpay');
@@ -63,10 +66,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/wishlist/toggle', [WishlistController::class, 'toggle'])->name('wishlist.toggle');
 
     Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout.show');
-    Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->name('checkout.create-order');
-    Route::post('/checkout/verify', [CheckoutController::class, 'verifyPayment'])->name('checkout.verify');
-    Route::post('/checkout/failed', [CheckoutController::class, 'markFailed'])->name('checkout.failed');
-    Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->name('products.claim-free');
+    Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->middleware('throttle:commerce')->name('checkout.create-order');
+    Route::post('/checkout/verify', [CheckoutController::class, 'verifyPayment'])->middleware('throttle:commerce')->name('checkout.verify');
+    Route::post('/checkout/failed', [CheckoutController::class, 'markFailed'])->middleware('throttle:commerce')->name('checkout.failed');
+    Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->middleware('throttle:commerce')->name('products.claim-free');
 
     Route::get('/dashboard', [CustomerDashboardController::class, 'dashboard'])->name('customer.dashboard');
     Route::redirect('/user', '/dashboard')->name('customer.user-alias');
@@ -83,7 +86,7 @@ Route::middleware('auth')->group(function () {
 });
 
 // Admin Dashboard
-Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'admin', 'throttle:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/products', [AdminProductController::class, 'index'])->name('products.index');
@@ -123,6 +126,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
     Route::post('/users/{user}/impersonate', [AdminUserController::class, 'impersonate'])->name('users.impersonate');
+
+    Route::get('/security', [AdminSecurityController::class, 'index'])->name('security.index');
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');

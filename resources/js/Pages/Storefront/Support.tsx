@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { Clock, Mail, MessageCircle, Phone, Send, ShieldQuestion } from 'lucide-react';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import type { SharedProps } from '@/types';
 
@@ -13,7 +14,13 @@ export default function Support() {
         order_number: '',
         subject: '',
         message: '',
+        'cf-turnstile-response': '',
     });
+
+    const handleTurnstile = useCallback(
+        (token: string) => form.setData('cf-turnstile-response', token),
+        [form]
+    );
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -187,6 +194,8 @@ export default function Support() {
                                 <p className="text-xs text-rose-600 mt-1">{form.errors.message}</p>
                             )}
                         </div>
+
+                        <TurnstileWidget onToken={handleTurnstile} />
 
                         <button
                             type="submit"

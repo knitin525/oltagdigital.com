@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\SecurityAuditService;
 use App\Services\TwoFactorAuthService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,6 +49,7 @@ class AdminTwoFactorController extends Controller
         $user->two_factor_confirmed_at = now();
         $user->two_factor_recovery_codes = $twoFactor->generateRecoveryCodes();
         $user->save();
+        app(SecurityAuditService::class)->record('admin_2fa_enabled', 'info', $request, $user);
 
         return back()->with('success', 'Admin 2-Step Verification (Authenticator App) is now active! Save your recovery codes below.');
     }
@@ -92,6 +94,7 @@ class AdminTwoFactorController extends Controller
         $user->two_factor_recovery_codes = null;
         $user->two_factor_confirmed_at = null;
         $user->save();
+        app(SecurityAuditService::class)->record('admin_2fa_disabled', 'warning', $request, $user, [], true);
 
         return back()->with('info', 'Admin 2-Step Verification has been disabled.');
     }

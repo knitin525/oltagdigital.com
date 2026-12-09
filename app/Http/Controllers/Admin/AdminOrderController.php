@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\OrderFulfillmentService;
+use App\Services\SecurityAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -96,11 +97,17 @@ class AdminOrderController extends Controller
 
         if ($action === 'mark_paid') {
             $fulfillment->markOrderAsPaid($order, $order->razorpay_payment_id, null, $order->payment_provider);
+            app(SecurityAuditService::class)->record('order_manually_marked_paid', 'warning', $request, null, [
+                'order_number' => $order->order_number,
+            ]);
             return back()->with('success', "Order {$order->order_number} marked paid and download access granted.");
         }
 
         if ($action === 'mark_refunded') {
             $fulfillment->markOrderAsRefunded($order);
+            app(SecurityAuditService::class)->record('order_marked_refunded', 'warning', $request, null, [
+                'order_number' => $order->order_number,
+            ]);
             return back()->with('info', "Order {$order->order_number} marked refunded and download access revoked.");
         }
 

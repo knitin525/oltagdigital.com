@@ -48,10 +48,13 @@ class DownloadController extends Controller
             $stream = $drive->openFileStream($file->external_file_id);
             $this->recordDownload($request, $product, $file, $entitlement);
 
+            $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', $file->original_name) ?: 'download';
+
             $headers = [
                 'Content-Type' => $file->mime_type ?: 'application/octet-stream',
-                'Content-Disposition' => 'attachment; filename="'.addslashes($file->original_name).'"',
+                'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
                 'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+                'X-Content-Type-Options' => 'nosniff',
                 'X-Accel-Buffering' => 'no',
             ];
             if ($file->size_bytes > 0) {

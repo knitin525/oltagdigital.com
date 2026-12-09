@@ -1,9 +1,16 @@
+<IfModule mod_headers.c>
+    Header always unset X-Powered-By
+</IfModule>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
     </IfModule>
 
     RewriteEngine On
+
+    # Block direct access to sensitive files if ever exposed
+    RewriteRule ^(\.env|\.git|composer\.(json|lock)|package(-lock)?\.json|.*\.(sql|sqlite|sqlite3|log|bak))$ - [F,L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

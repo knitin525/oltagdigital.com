@@ -196,10 +196,12 @@ class CustomerDashboardController extends Controller
     public function invoicePdf(Order $order, InvoicePdfService $invoicePdf): HttpResponse
     {
         Gate::authorize('view', $order);
+        $safeFilename = preg_replace('/[\r\n"\\\\\/]+/', '_', $invoicePdf->filename($order)) ?: 'invoice.pdf';
 
         return response($invoicePdf->generate($order), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="'.$invoicePdf->filename($order).'"',
+            'Content-Disposition' => 'attachment; filename="'.$safeFilename.'"',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 }

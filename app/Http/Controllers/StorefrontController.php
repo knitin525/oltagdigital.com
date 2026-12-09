@@ -284,8 +284,19 @@ class StorefrontController extends Controller
         return Inertia::render('Storefront/Support');
     }
 
-    public function submitSupportQuery(Request $request): RedirectResponse
-    {
+    public function submitSupportQuery(
+        Request $request,
+        \App\Services\TurnstileService $turnstile,
+        \App\Services\SecurityAuditService $audit
+    ): RedirectResponse {
+        if (! $turnstile->verify($request)) {
+            $audit->record('turnstile_failed', 'warning', $request, null, ['portal' => 'support']);
+
+            return back()->withErrors([
+                'message' => 'Bot verification failed. Please complete the Turnstile check and try again.',
+            ])->withInput();
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:255'],

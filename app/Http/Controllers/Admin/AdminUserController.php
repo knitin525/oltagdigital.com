@@ -7,6 +7,7 @@ use App\Models\DownloadLog;
 use App\Models\Order;
 use App\Models\SupportQuery;
 use App\Models\User;
+use App\Services\SecurityAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -184,6 +185,10 @@ class AdminUserController extends Controller
         }
 
         $request->session()->put('impersonator_admin_id', $admin->id);
+        app(SecurityAuditService::class)->record('admin_impersonation_started', 'warning', $request, $admin, [
+            'target_user_id' => $user->id,
+            'target_email' => $user->email,
+        ]);
         Auth::login($user);
         $request->session()->regenerate();
 
@@ -210,6 +215,9 @@ class AdminUserController extends Controller
 
         Auth::login($admin);
         $request->session()->regenerate();
+        app(SecurityAuditService::class)->record('admin_impersonation_stopped', 'info', $request, $admin, [
+            'target_user_id' => $impersonatedUserId,
+        ]);
 
         return redirect($impersonatedUserId ? "/admin/users/{$impersonatedUserId}" : '/admin/users')
             ->with('success', 'Returned to Admin Panel.');

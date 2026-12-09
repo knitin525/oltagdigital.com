@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Head, router } from '@inertiajs/react';
-import { Filter, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Cpu, FileType, Filter, Folder, IndianRupee, Search, SlidersHorizontal, X } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
 import type { Category, ProductCardData } from '@/types';
@@ -109,63 +109,79 @@ export default function Explore({ products, categories, formats, softwares, filt
                     <aside
                         className={`${
                             mobileFiltersOpen ? 'block' : 'hidden'
-                        } lg:block space-y-6 lg:col-span-1`}
+                        } lg:block lg:col-span-1`}
                     >
-                        <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-5 space-y-6">
-                            <div className="flex items-center justify-between">
-                                <span className="font-display font-bold text-sm text-zinc-900 inline-flex items-center gap-2">
-                                    <Filter className="w-4 h-4 text-[#28A745]" /> Filters
+                        <div className="lg:sticky lg:top-28 rounded-2xl bg-white border border-zinc-200/90 shadow-sm divide-y divide-zinc-100 overflow-hidden">
+                            <div className="px-5 py-4 bg-[#F8F9FB]/80 flex items-center justify-between gap-2">
+                                <span className="font-display font-bold text-base text-zinc-900 inline-flex items-center gap-2.5">
+                                    <span className="w-8 h-8 rounded-xl bg-emerald-100 text-[#28A745] flex items-center justify-center">
+                                        <Filter className="w-4 h-4" />
+                                    </span>
+                                    <span>Filters</span>
                                 </span>
                                 {hasActiveFilters && (
                                     <button
                                         type="button"
                                         onClick={clearFilters}
-                                        className="text-xs text-[#28A745] hover:underline inline-flex items-center gap-1 font-medium"
+                                        className="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-xs text-[#28A745] inline-flex items-center gap-1 font-semibold transition-colors cursor-pointer"
                                     >
-                                        <X className="w-3 h-3" /> Reset
+                                        <X className="w-3.5 h-3.5" /> Reset
                                     </button>
                                 )}
                             </div>
 
-                            <div>
-                                <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2.5">
-                                    Category
+                            <div className="p-5 space-y-2.5">
+                                <div className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                                    <Folder className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>Category</span>
                                 </div>
-                                <div className="space-y-1">
+                                <div className="space-y-1.5">
                                     <button
                                         type="button"
                                         onClick={() => applyFilter({ category: '' })}
-                                        className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                                        className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
                                             !filters.category
-                                                ? 'bg-[#28A745] text-white'
-                                                : 'text-zinc-700 hover:bg-zinc-200/60'
+                                                ? 'bg-[#28A745] text-white shadow-xs font-semibold'
+                                                : 'text-zinc-700 hover:bg-zinc-100'
                                         }`}
                                     >
                                         All Categories
                                     </button>
-                                    {categories.map((cat) => (
-                                        <button
-                                            key={cat.id}
-                                            type="button"
-                                            onClick={() => applyFilter({ category: cat.slug })}
-                                            className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${
-                                                filters.category === cat.slug
-                                                    ? 'bg-[#28A745] text-white'
-                                                    : 'text-zinc-700 hover:bg-zinc-200/60'
-                                            }`}
-                                        >
-                                            <span>{cat.name}</span>
-                                            <span className="text-[11px] opacity-75">{cat.products_count}</span>
-                                        </button>
-                                    ))}
+                                    {categories.map((cat) => {
+                                        const active = filters.category === cat.slug;
+                                        return (
+                                            <button
+                                                key={cat.id}
+                                                type="button"
+                                                onClick={() => applyFilter({ category: cat.slug })}
+                                                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                                                    active
+                                                        ? 'bg-[#28A745] text-white shadow-xs font-semibold'
+                                                        : 'text-zinc-700 hover:bg-zinc-100'
+                                                }`}
+                                            >
+                                                <span className="truncate">{cat.name}</span>
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 ${
+                                                        active
+                                                            ? 'bg-white/20 text-white'
+                                                            : 'bg-zinc-100 text-zinc-600'
+                                                    }`}
+                                                >
+                                                    {cat.products_count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
-                            <div>
-                                <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2.5">
-                                    Price (INR)
+                            <div className="p-5 space-y-2.5">
+                                <div className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                                    <IndianRupee className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>Price (INR)</span>
                                 </div>
-                                <div className="space-y-1">
+                                <div className="space-y-1.5">
                                     {[
                                         { key: '', label: 'Any price' },
                                         { key: 'free', label: 'Free samples' },
@@ -177,10 +193,10 @@ export default function Explore({ products, categories, formats, softwares, filt
                                             key={opt.key}
                                             type="button"
                                             onClick={() => applyFilter({ price: opt.key })}
-                                            className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                                            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
                                                 filters.price === opt.key
-                                                    ? 'bg-[#28A745] text-white'
-                                                    : 'text-zinc-700 hover:bg-zinc-200/60'
+                                                    ? 'bg-[#28A745] text-white shadow-xs font-semibold'
+                                                    : 'text-zinc-700 hover:bg-zinc-100'
                                             }`}
                                         >
                                             {opt.label}
@@ -189,18 +205,19 @@ export default function Explore({ products, categories, formats, softwares, filt
                                 </div>
                             </div>
 
-                            <div>
+                            <div className="p-5 space-y-2.5">
                                 <label
                                     htmlFor="filter-format"
-                                    className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2"
+                                    className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5"
                                 >
-                                    File Format
+                                    <FileType className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>File Format</span>
                                 </label>
                                 <select
                                     id="filter-format"
                                     value={filters.format}
                                     onChange={(e) => applyFilter({ format: e.target.value })}
-                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-800"
+                                    className="w-full rounded-xl bg-[#F8F9FB] border border-zinc-200 hover:border-zinc-300 px-3.5 py-2.5 text-sm font-medium text-zinc-800 focus:outline-none focus:bg-white focus:border-[#28A745] transition-colors"
                                 >
                                     <option value="">All formats</option>
                                     {formats.map((f) => (
@@ -211,18 +228,19 @@ export default function Explore({ products, categories, formats, softwares, filt
                                 </select>
                             </div>
 
-                            <div>
+                            <div className="p-5 space-y-2.5">
                                 <label
                                     htmlFor="filter-software"
-                                    className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2"
+                                    className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5"
                                 >
-                                    Compatible Software
+                                    <Cpu className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>Compatible Software</span>
                                 </label>
                                 <select
                                     id="filter-software"
                                     value={filters.software}
                                     onChange={(e) => applyFilter({ software: e.target.value })}
-                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-800"
+                                    className="w-full rounded-xl bg-[#F8F9FB] border border-zinc-200 hover:border-zinc-300 px-3.5 py-2.5 text-sm font-medium text-zinc-800 focus:outline-none focus:bg-white focus:border-[#28A745] transition-colors"
                                 >
                                     <option value="">Any software</option>
                                     {softwares.map((sw) => (
@@ -262,22 +280,30 @@ export default function Explore({ products, categories, formats, softwares, filt
 
                                 {products.links.length > 3 && (
                                     <div className="mt-8 flex flex-wrap justify-center gap-2">
-                                        {products.links.map((link, idx) => (
-                                            <button
-                                                key={idx}
-                                                type="button"
-                                                disabled={!link.url}
-                                                onClick={() => link.url && router.visit(link.url, { preserveScroll: true })}
-                                                dangerouslySetInnerHTML={{ __html: link.label }}
-                                                className={`px-3.5 py-2 rounded-lg text-xs font-medium ${
-                                                    link.active
-                                                        ? 'bg-[#28A745] text-white'
-                                                        : link.url
-                                                          ? 'bg-white text-zinc-700 hover:bg-zinc-100 border border-zinc-300'
-                                                          : 'bg-zinc-100 text-zinc-400 cursor-not-allowed'
-                                                }`}
-                                            />
-                                        ))}
+                                        {products.links.map((link, idx) => {
+                                            const label = link.label
+                                                .replace(/&laquo;/g, '«')
+                                                .replace(/&raquo;/g, '»')
+                                                .replace(/&amp;/g, '&');
+
+                                            return (
+                                                <button
+                                                    key={idx}
+                                                    type="button"
+                                                    disabled={!link.url}
+                                                    onClick={() => link.url && router.visit(link.url, { preserveScroll: true })}
+                                                    className={`px-3.5 py-2 rounded-lg text-xs font-medium ${
+                                                        link.active
+                                                            ? 'bg-[#28A745] text-white'
+                                                            : link.url
+                                                              ? 'bg-white text-zinc-700 hover:bg-zinc-100 border border-zinc-300'
+                                                              : 'bg-zinc-100 text-zinc-400 cursor-not-allowed'
+                                                    }`}
+                                                >
+                                                    {label}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </>

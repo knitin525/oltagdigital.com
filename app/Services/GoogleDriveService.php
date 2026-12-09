@@ -236,6 +236,7 @@ class GoogleDriveService
 
     public function getFileMetadata(string $fileId): array
     {
+        $this->assertValidDriveId($fileId);
         $token = $this->getValidAccessToken();
         $response = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
             'fields' => 'id,name,mimeType,size,webViewLink',
@@ -250,6 +251,7 @@ class GoogleDriveService
 
     public function openFileStream(string $fileId): StreamInterface
     {
+        $this->assertValidDriveId($fileId);
         $token = $this->getValidAccessToken();
         $response = Http::withToken($token)
             ->withOptions(['stream' => true])
@@ -479,5 +481,12 @@ class GoogleDriveService
         }
 
         return null;
+    }
+
+    private function assertValidDriveId(string $fileId): void
+    {
+        if (! preg_match('/^[a-zA-Z0-9_-]{10,128}$/', $fileId)) {
+            throw new RuntimeException('Invalid Google Drive file identifier.');
+        }
     }
 }

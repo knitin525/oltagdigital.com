@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\GoogleDriveService;
+use App\Services\SecurityAuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,12 +49,15 @@ class GoogleDriveController extends Controller
             return redirect('/admin/settings')->with('error', 'Could not connect Google Drive: '.$e->getMessage());
         }
 
+        app(SecurityAuditService::class)->record('google_drive_connected', 'info', $request);
+
         return redirect('/admin/settings')->with('success', 'Google Drive connected successfully!');
     }
 
-    public function disconnect(GoogleDriveService $drive): RedirectResponse
+    public function disconnect(Request $request, GoogleDriveService $drive): RedirectResponse
     {
         $drive->disconnect();
+        app(SecurityAuditService::class)->record('google_drive_disconnected', 'warning', $request);
 
         return redirect('/admin/settings')->with('info', 'Google Drive disconnected.');
     }

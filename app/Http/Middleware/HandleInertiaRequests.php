@@ -6,6 +6,7 @@ use App\Models\CartItem;
 use App\Models\SiteSetting;
 use App\Models\Wishlist;
 use App\Services\RazorpayService;
+use App\Services\TurnstileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
@@ -68,6 +69,7 @@ class HandleInertiaRequests extends Middleware
                 'configured' => $razorpay->isLiveConfigured(),
                 'simulatorEnabled' => $razorpay->isSimulatorEnabled(),
             ],
+            'turnstileSiteKey' => app(TurnstileService::class)->siteKey(),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

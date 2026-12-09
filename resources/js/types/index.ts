@@ -81,6 +81,7 @@ export interface SharedProps {
         configured: boolean;
         simulatorEnabled: boolean;
     };
+    turnstileSiteKey?: string | null;
     flash: {
         success?: string | null;
         error?: string | null;

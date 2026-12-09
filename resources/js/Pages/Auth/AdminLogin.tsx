@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 
 export default function AdminLogin() {
@@ -8,7 +9,13 @@ export default function AdminLogin() {
         email: '',
         password: '',
         remember: true,
+        'cf-turnstile-response': '',
     });
+
+    const handleTurnstile = useCallback(
+        (token: string) => setData('cf-turnstile-response', token),
+        [setData]
+    );
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -62,6 +69,8 @@ export default function AdminLogin() {
                             />
                             {errors.password && <p className="text-xs text-rose-600 mt-1">{errors.password}</p>}
                         </div>
+
+                        <TurnstileWidget onToken={handleTurnstile} />
 
                         <button
                             type="submit"

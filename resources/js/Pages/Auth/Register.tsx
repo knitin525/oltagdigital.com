@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 
 export default function Register({ redirect }: { redirect: string }) {
@@ -10,7 +11,13 @@ export default function Register({ redirect }: { redirect: string }) {
         password: '',
         password_confirmation: '',
         redirect,
+        'cf-turnstile-response': '',
     });
+
+    const handleTurnstile = useCallback(
+        (token: string) => setData('cf-turnstile-response', token),
+        [setData]
+    );
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -102,6 +109,8 @@ export default function Register({ redirect }: { redirect: string }) {
                                 className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#28A745]"
                             />
                         </div>
+
+                        <TurnstileWidget onToken={handleTurnstile} />
 
                         <button
                             type="submit"
