@@ -67,6 +67,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->name('products.claim-free');
 
     Route::get('/dashboard', [CustomerDashboardController::class, 'dashboard'])->name('customer.dashboard');
+    Route::redirect('/user', '/dashboard')->name('customer.user-alias');
+    Route::redirect('/user/dashboard', '/dashboard')->name('customer.user-dashboard-alias');
     Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
     Route::get('/orders/{order:order_number}/receipt', [CustomerDashboardController::class, 'receipt'])->name('orders.receipt');
     Route::get('/orders/{order:order_number}/invoice.pdf', [CustomerDashboardController::class, 'invoicePdf'])->name('orders.invoice-pdf');

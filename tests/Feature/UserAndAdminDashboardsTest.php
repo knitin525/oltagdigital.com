@@ -122,6 +122,10 @@ class UserAndAdminDashboardsTest extends TestCase
                 ->has('supportQueries', 1)
             );
 
+        // /user and /user/dashboard also route to Customer Dashboard
+        $this->actingAs($customer)->get('/user')->assertRedirect('/dashboard');
+        $this->actingAs($customer)->get('/user/dashboard')->assertRedirect('/dashboard');
+
         // Customer cannot access Admin Users page
         $this->actingAs($customer)->get('/admin/users')->assertForbidden();
 
