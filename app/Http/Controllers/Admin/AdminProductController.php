@@ -519,7 +519,9 @@ class AdminProductController extends Controller
 
                 if ($uploadToDrive && $drive->isConnected()) {
                     try {
-                        $uploaded = $drive->uploadFile($file);
+                        $subfolderName = GoogleDriveService::resolveSubfolderName($product, $file);
+                        $targetFolderId = $drive->findOrCreateSubfolder($subfolderName);
+                        $uploaded = $drive->uploadFile($file, $targetFolderId);
                     } catch (\Throwable $e) {
                         throw ValidationException::withMessages([
                             'download_files' => $e->getMessage(),

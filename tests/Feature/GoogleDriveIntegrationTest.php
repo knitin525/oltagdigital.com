@@ -122,56 +122,107 @@ class GoogleDriveIntegrationTest extends TestCase
         $this->assertEquals(1, $product->fresh()->download_count);
     }
 
-    public function test_admin_uploaded_product_file_auto_uploads_to_google_drive_folder(): void
+    public function test_admin_uploaded_product_file_auto_uploads_to_matching_google_drive_subfolder(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        $category = Category::create(['name' => 'Mockups', 'slug' => 'mockups']);
+        $audioCategory = Category::create(['name' => 'Audio Packs', 'slug' => 'audio-packs']);
+        $videoCategory = Category::create(['name' => 'Video & Presets', 'slug' => 'video-presets']);
 
         config(['services.google_drive.folder_id' => 'folder_OltagAssets123']);
         SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
         SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
         SiteSetting::setValue('google_drive_scopes', 'https://www.googleapis.com/auth/drive');
 
-        Http::fake([
-            'https://www.googleapis.com/upload/drive/v3/files*' => Http::response([
-                'id' => '1UploadedDriveFile999',
-                'name' => 'mockup-pack.zip',
-                'mimeType' => 'application/zip',
-                'size' => '18',
-                'webViewLink' => 'https://drive.google.com/file/d/1UploadedDriveFile999/view',
-            ], 200),
-        ]);
+        Http::fake(function ($request) {
+            $url = $request->url();
 
-        $uploadedFile = UploadedFile::fake()->createWithContent('mockup-pack.zip', 'ZIP_MOCKUP_CONTENT');
+            if (str_starts_with($url, 'https://www.googleapis.com/drive/v3/files') && $request->method() === 'GET') {
+                if (str_contains((string) $request['q'], "name = 'Video'")) {
+                    return Http::response(['files' => [['id' => 'folder_VideoExisting', 'name' => 'Video']]], 200);
+                }
 
+                return Http::response(['files' => []], 200);
+            }
+
+            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+                return Http::response(['id' => 'folder_MusicCreated', 'name' => 'Music'], 200);
+            }
+
+            if (str_starts_with($url, 'https://www.googleapis.com/upload/drive/v3/files')) {
+                $isMusic = str_contains($request->body(), 'folder_MusicCreated');
+                $id = $isMusic ? '1UploadedMusic999' : '1UploadedVideo888';
+                $name = $isMusic ? 'beat-pack.zip' : 'reel-lut.mp4';
+
+                return Http::response([
+                    'id' => $id,
+                    'name' => $name,
+                    'mimeType' => $isMusic ? 'application/zip' : 'video/mp4',
+                    'size' => '18',
+                    'webViewLink' => "https://drive.google.com/file/d/{$id}/view",
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $musicFile = UploadedFile::fake()->createWithContent('beat-pack.zip', 'MUSIC_ZIP_CONTENT');
         $this->actingAs($admin)->post('/admin/products', [
-            'title' => 'Uploaded Mockup Pack',
-            'slug' => 'uploaded-mockup-pack',
-            'category_id' => $category->id,
-            'short_description' => 'Auto-uploaded to Drive',
-            'full_description' => 'Stored directly in Google Drive folder.',
-            'product_type' => 'design_template',
+            'title' => 'Lo-Fi Music Pack',
+            'slug' => 'lofi-music-pack',
+            'category_id' => $audioCategory->id,
+            'short_description' => 'Music beats pack',
+            'full_description' => 'Stored in Music subfolder.',
+            'product_type' => 'audio_pack',
             'file_format' => 'ZIP',
             'price_inr' => '599',
             'license_type' => 'commercial',
-            'preview_type' => 'gallery',
+            'preview_type' => 'audio',
             'status' => 'published',
             'upload_to_google_drive' => true,
-            'download_files' => [$uploadedFile],
+            'download_files' => [$musicFile],
+        ])->assertRedirect();
+
+        $videoFile = UploadedFile::fake()->createWithContent('reel-lut.mp4', 'VIDEO_MP4_CONTENT');
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => 'Cinematic Reel Pack',
+            'slug' => 'cinematic-reel-pack',
+            'category_id' => $videoCategory->id,
+            'short_description' => 'Video transitions pack',
+            'full_description' => 'Stored in Video subfolder.',
+            'product_type' => 'video_template',
+            'file_format' => 'MP4',
+            'price_inr' => '799',
+            'license_type' => 'commercial',
+            'preview_type' => 'video',
+            'status' => 'published',
+            'upload_to_google_drive' => true,
+            'download_files' => [$videoFile],
         ])->assertRedirect();
 
         Http::assertSent(function ($request) {
-            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
-                && str_contains($request->body(), 'folder_OltagAssets123')
-                && str_contains($request->body(), 'ZIP_MOCKUP_CONTENT');
+            return $request->url() === 'https://www.googleapis.com/drive/v3/files?fields=id,name'
+                && ($request['name'] ?? null) === 'Music'
+                && ($request['parents'] ?? null) === ['folder_OltagAssets123'];
         });
 
-        $product = Product::query()->where('slug', 'uploaded-mockup-pack')->firstOrFail();
-        $file = ProductFile::query()->where('product_id', $product->id)->firstOrFail();
+        Http::assertSent(function ($request) {
+            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
+                && str_contains($request->body(), 'folder_MusicCreated')
+                && str_contains($request->body(), 'MUSIC_ZIP_CONTENT');
+        });
 
-        $this->assertEquals('google_drive', $file->storage_driver);
-        $this->assertEquals('1UploadedDriveFile999', $file->external_file_id);
-        $this->assertEquals('google-drive://1UploadedDriveFile999', $file->storage_path);
-        $this->assertEquals('mockup-pack.zip', $file->display_name);
+        Http::assertSent(function ($request) {
+            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
+                && str_contains($request->body(), 'folder_VideoExisting')
+                && str_contains($request->body(), 'VIDEO_MP4_CONTENT');
+        });
+
+        $musicProduct = Product::query()->where('slug', 'lofi-music-pack')->firstOrFail();
+        $musicRecord = ProductFile::query()->where('product_id', $musicProduct->id)->firstOrFail();
+        $this->assertEquals('1UploadedMusic999', $musicRecord->external_file_id);
+
+        $videoProduct = Product::query()->where('slug', 'cinematic-reel-pack')->firstOrFail();
+        $videoRecord = ProductFile::query()->where('product_id', $videoProduct->id)->firstOrFail();
+        $this->assertEquals('1UploadedVideo888', $videoRecord->external_file_id);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Product;
 use App\Models\SiteSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -145,12 +146,35 @@ class GoogleDriveService
     public function listFiles(?string $query = null): array
     {
         $token = $this->getValidAccessToken();
-        $folderId = config('services.google_drive.folder_id');
+        $folderId = trim((string) config('services.google_drive.folder_id', ''));
 
         $qParts = ['trashed = false', "mimeType != 'application/vnd.google-apps.folder'"];
-        if (! empty($folderId)) {
-            $qParts[] = "'{$folderId}' in parents";
+        $folderNameById = [];
+
+        if ($folderId !== '') {
+            $subfoldersResponse = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+                'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and '{$folderId}' in parents",
+                'pageSize' => 50,
+                'fields' => 'files(id,name)',
+            ]);
+
+            $parentIds = [$folderId];
+            if ($subfoldersResponse->successful()) {
+                foreach ($subfoldersResponse->json('files', []) as $folder) {
+                    if (! empty($folder['id'])) {
+                        $parentIds[] = $folder['id'];
+                        $folderNameById[$folder['id']] = (string) ($folder['name'] ?? '');
+                    }
+                }
+            }
+
+            $parentClauses = array_map(
+                fn (string $id): string => "'{$id}' in parents",
+                array_unique($parentIds)
+            );
+            $qParts[] = '('.implode(' or ', $parentClauses).')';
         }
+
         if ($query !== null && trim($query) !== '') {
             $escaped = str_replace("'", "\\'", trim($query));
             $qParts[] = "name contains '{$escaped}'";
@@ -158,8 +182,8 @@ class GoogleDriveService
 
         $response = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
             'q' => implode(' and ', $qParts),
-            'pageSize' => 30,
-            'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink)',
+            'pageSize' => 50,
+            'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
             'orderBy' => 'modifiedTime desc',
         ]);
 
@@ -167,7 +191,21 @@ class GoogleDriveService
             throw new RuntimeException('Unable to list Google Drive files: '.$response->body());
         }
 
-        return $response->json('files', []);
+        $files = $response->json('files', []);
+
+        return array_map(function (array $file) use ($folderNameById): array {
+            $parents = $file['parents'] ?? [];
+            $folderName = null;
+            foreach ($parents as $pid) {
+                if (isset($folderNameById[$pid]) && $folderNameById[$pid] !== '') {
+                    $folderName = $folderNameById[$pid];
+                    break;
+                }
+            }
+            $file['folderName'] = $folderName;
+
+            return $file;
+        }, $files);
     }
 
     public function getFileMetadata(string $fileId): array
@@ -196,6 +234,134 @@ class GoogleDriveService
         }
 
         return $response->body();
+    }
+
+    /**
+     * Resolve the target Google Drive subfolder name inside "oltag assets" for a product/file.
+     */
+    public static function resolveSubfolderName(Product $product, ?UploadedFile $file = null): string
+    {
+        if ($file !== null) {
+            $mime = strtolower((string) ($file->getMimeType() ?? ''));
+            $ext = strtolower((string) $file->getClientOriginalExtension());
+
+            if (str_starts_with($mime, 'audio/') || in_array($ext, ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'aiff'], true)) {
+                return 'Music';
+            }
+
+            if (str_starts_with($mime, 'video/') || in_array($ext, ['mp4', 'mov', 'mkv', 'avi', 'webm', 'prproj', 'aep', 'mogrt'], true)) {
+                return 'Video';
+            }
+        }
+
+        $typeMap = [
+            'audio_pack' => 'Music',
+            'video_template' => 'Video',
+            'preset' => 'Video',
+            'design_template' => 'Design Templates',
+            'psd' => 'Design Templates',
+            'vector' => 'Vector Graphics',
+            'ebook' => 'E-Books',
+        ];
+
+        $productType = strtolower(trim((string) $product->product_type));
+        if (isset($typeMap[$productType])) {
+            return $typeMap[$productType];
+        }
+
+        $product->loadMissing('category');
+        $categoryText = strtolower(trim(($product->category?->slug ?? '').' '.($product->category?->name ?? '')));
+        if ($categoryText !== '') {
+            if (str_contains($categoryText, 'audio') || str_contains($categoryText, 'music') || str_contains($categoryText, 'sound')) {
+                return 'Music';
+            }
+            if (str_contains($categoryText, 'video') || str_contains($categoryText, 'preset') || str_contains($categoryText, 'lut')) {
+                return 'Video';
+            }
+            if (str_contains($categoryText, 'vector') || str_contains($categoryText, 'svg')) {
+                return 'Vector Graphics';
+            }
+            if (str_contains($categoryText, 'ebook') || str_contains($categoryText, 'e-book') || str_contains($categoryText, 'guide')) {
+                return 'E-Books';
+            }
+            if (str_contains($categoryText, 'design') || str_contains($categoryText, 'template') || str_contains($categoryText, 'psd')) {
+                return 'Design Templates';
+            }
+
+            $sanitized = trim(preg_replace('/[^A-Za-z0-9 &_-]+/', '', (string) $product->category?->name));
+            if ($sanitized !== '') {
+                return $sanitized;
+            }
+        }
+
+        return 'Other Assets';
+    }
+
+    /**
+     * Find or create a named subfolder inside the configured parent Google Drive folder.
+     */
+    public function findOrCreateSubfolder(string $folderName, ?string $parentFolderId = null): string
+    {
+        $token = $this->getValidAccessToken();
+        $parentId = trim((string) ($parentFolderId ?? config('services.google_drive.folder_id', '')));
+
+        $escapedName = str_replace("'", "\\'", $folderName);
+        $qParts = [
+            'trashed = false',
+            "mimeType = 'application/vnd.google-apps.folder'",
+            "name = '{$escapedName}'",
+        ];
+        if ($parentId !== '') {
+            $qParts[] = "'{$parentId}' in parents";
+        }
+
+        $search = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => implode(' and ', $qParts),
+            'pageSize' => 1,
+            'fields' => 'files(id,name)',
+        ]);
+
+        if (! $search->successful()) {
+            if ($search->status() === 403 || str_contains($search->body(), 'insufficientPermissions')) {
+                throw new RuntimeException(
+                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
+                );
+            }
+
+            throw new RuntimeException('Unable to look up Google Drive subfolder: '.$search->body());
+        }
+
+        $existing = $search->json('files', []);
+        if (! empty($existing[0]['id'])) {
+            return (string) $existing[0]['id'];
+        }
+
+        $payload = [
+            'name' => $folderName,
+            'mimeType' => 'application/vnd.google-apps.folder',
+        ];
+        if ($parentId !== '') {
+            $payload['parents'] = [$parentId];
+        }
+
+        $create = Http::withToken($token)->post('https://www.googleapis.com/drive/v3/files?fields=id,name', $payload);
+
+        if (! $create->successful()) {
+            if ($create->status() === 403 || str_contains($create->body(), 'insufficientPermissions')) {
+                throw new RuntimeException(
+                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
+                );
+            }
+
+            throw new RuntimeException("Unable to create Google Drive folder \"{$folderName}\": ".$create->body());
+        }
+
+        $createdId = $create->json('id');
+        if (empty($createdId)) {
+            throw new RuntimeException("Google Drive did not return a folder ID for \"{$folderName}\".");
+        }
+
+        return (string) $createdId;
     }
 
     /**

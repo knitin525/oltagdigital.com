@@ -45,6 +45,7 @@ interface DriveFileItem {
     name: string;
     mimeType?: string;
     size?: string;
+    folderName?: string | null;
 }
 
 export default function ProductForm({
@@ -473,7 +474,7 @@ export default function ProductForm({
                                                 className="rounded border-zinc-300"
                                             />
                                             <span>
-                                                Auto-upload selected files to Google Drive folder
+                                                Auto-upload selected files into matching Google Drive subfolder (Music, Video, Design Templates, Vector Graphics, E-Books)
                                             </span>
                                         </label>
                                         {data.upload_to_google_drive && !googleDriveCanUpload && (
@@ -535,6 +536,11 @@ export default function ProductForm({
                                                 >
                                                     <span className="truncate font-medium text-zinc-900">
                                                         {df.name}
+                                                        {df.folderName && (
+                                                            <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-normal">
+                                                                {df.folderName}
+                                                            </span>
+                                                        )}
                                                     </span>
                                                     <span className="text-[11px] text-[#28A745] font-semibold shrink-0">
                                                         Select
