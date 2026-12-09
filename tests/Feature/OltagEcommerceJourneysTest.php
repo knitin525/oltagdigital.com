@@ -1,0 +1,401 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Entitlement;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductFile;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Tests\TestCase;
+
+class OltagEcommerceJourneysTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+    private User $customer;
+    private Category $category;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('public');
+        Storage::fake('local');
+
+        $this->admin = User::factory()->create([
+            'role' => 'admin',
+            'email' => 'owner@oltag.test',
+        ]);
+
+        $this->customer = User::factory()->create([
+            'role' => 'customer',
+            'email' => 'buyer@oltag.test',
+        ]);
+
+        $this->category = Category::create([
+            'name' => 'Vector Graphics',
+            'slug' => 'vector-graphics',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_journey_a_admin_creates_previews_and_publishes_product(): void
+    {
+        $response = $this->actingAs($this->admin)->post('/admin/products', [
+            'title' => 'Neon Isometric Icons',
+            'slug' => 'neon-isometric-icons',
+            'category_id' => $this->category->id,
+            'short_description' => '30 isometric icons in SVG.',
+            'full_description' => 'Full pack of 30 editable isometric icons.',
+            'product_type' => 'vector',
+            'file_format' => 'SVG, AI',
+            'compatible_software' => 'Figma, Adobe Illustrator',
+            'software_requirements' => 'Figma or Illustrator CC',
+            'price_inr' => '499',
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'status' => 'draft',
+            'thumbnail' => UploadedFile::fake()->image('thumb.png', 400, 300),
+            'download_files' => [
+                UploadedFile::fake()->create('neon-icons.zip', 120, 'application/zip'),
+            ],
+        ]);
+
+        $product = Product::query()->where('slug', 'neon-isometric-icons')->firstOrFail();
+        $response->assertRedirect("/admin/products/{$product->id}/edit");
+        $this->assertEquals(49900, $product->price_paise);
+        $this->assertEquals(1, $product->files()->count());
+
+        // Draft is hidden from public, visible with admin preview
+        $this->get('/products/neon-isometric-icons')->assertNotFound();
+        $this->actingAs($this->admin)->get('/products/neon-isometric-icons?preview=1')->assertOk();
+
+        // Publish
+        $this->actingAs($this->admin)
+            ->post("/admin/products/{$product->id}/status", ['action' => 'publish'])
+            ->assertRedirect();
+
+        // Appears in search & category
+        $this->get('/explore?q=Neon')->assertOk()->assertSee('Neon Isometric Icons');
+        $this->get('/explore?category=vector-graphics')->assertOk()->assertSee('Neon Isometric Icons');
+    }
+
+    public function test_journey_b_customer_discovers_pays_with_razorpay_and_downloads_file(): void
+    {
+        config([
+            'services.razorpay.key' => 'rzp_test_key123',
+            'services.razorpay.secret' => 'rzp_test_secret123',
+        ]);
+
+        Http::fake([
+            'https://api.razorpay.com/v1/orders' => Http::response([
+                'id' => 'order_RzpTest001',
+                'amount' => 59900,
+                'currency' => 'INR',
+            ], 200),
+        ]);
+
+        $product = $this->createPublishedProduct('Studio Sound Kit', 59900);
+        $file = $product->files()->firstOrFail();
+
+        // Customer creates order
+        $createRes = $this->actingAs($this->customer)->postJson('/checkout/create-order', [
+            'items' => [['item_type' => 'product', 'item_id' => $product->id]],
+            'customer_name' => $this->customer->name,
+            'customer_email' => $this->customer->email,
+        ]);
+
+        $createRes->assertOk()->assertJson([
+            'provider' => 'razorpay',
+            'razorpay_order_id' => 'order_RzpTest001',
+            'amount_paise' => 59900,
+        ]);
+
+        $orderId = $createRes->json('order_id');
+        $paymentId = 'pay_RzpTest999';
+        $signature = hash_hmac('sha256', "order_RzpTest001|{$paymentId}", 'rzp_test_secret123');
+
+        // Verify payment
+        $verifyRes = $this->actingAs($this->customer)->postJson('/checkout/verify', [
+            'order_id' => $orderId,
+            'razorpay_order_id' => 'order_RzpTest001',
+            'razorpay_payment_id' => $paymentId,
+            'razorpay_signature' => $signature,
+        ]);
+
+        $verifyRes->assertOk()->assertJson(['status' => 'paid']);
+
+        // Customer downloads via signed URL
+        $signedUrl = URL::temporarySignedRoute('downloads.file', now()->addMinutes(15), [
+            'product' => $product->id,
+            'file' => $file->id,
+        ]);
+
+        $this->actingAs($this->customer)
+            ->get($signedUrl)
+            ->assertOk()
+            ->assertHeader('content-disposition');
+
+        $this->assertEquals(1, $product->fresh()->download_count);
+    }
+
+    public function test_journey_c_price_change_preserves_previous_order_amounts(): void
+    {
+        $product = $this->createPublishedProduct('Editorial Template', 49900);
+
+        $order = Order::create([
+            'order_number' => 'OLT-20261205-OLD001',
+            'user_id' => $this->customer->id,
+            'customer_name' => $this->customer->name,
+            'customer_email' => $this->customer->email,
+            'subtotal_paise' => 49900,
+            'discount_paise' => 0,
+            'total_paise' => 49900,
+            'currency' => 'INR',
+            'status' => 'paid',
+            'payment_provider' => 'simulator',
+            'paid_at' => now(),
+        ]);
+
+        $order->items()->create([
+            'item_type' => 'product',
+            'item_id' => $product->id,
+            'title_snapshot' => $product->title,
+            'unit_price_paise' => 49900,
+            'license_type_snapshot' => 'commercial',
+        ]);
+
+        // Admin raises price to ₹899
+        $this->actingAs($this->admin)->put("/admin/products/{$product->id}", [
+            'title' => $product->title,
+            'slug' => $product->slug,
+            'category_id' => $this->category->id,
+            'short_description' => $product->short_description,
+            'full_description' => $product->full_description,
+            'product_type' => $product->product_type,
+            'file_format' => $product->file_format,
+            'price_inr' => '899',
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'status' => 'published',
+        ])->assertRedirect();
+
+        $this->assertEquals(89900, $product->fresh()->price_paise);
+        $this->assertEquals(49900, $order->fresh()->total_paise);
+        $this->assertEquals(49900, $order->items()->first()->unit_price_paise);
+    }
+
+    public function test_journey_d_removing_sold_product_hides_from_storefront_but_preserves_buyer_download(): void
+    {
+        $product = $this->createPublishedProduct('Sold Asset Pack', 39900);
+        $file = $product->files()->firstOrFail();
+
+        $order = Order::create([
+            'order_number' => 'OLT-20261205-SOLD01',
+            'user_id' => $this->customer->id,
+            'customer_name' => $this->customer->name,
+            'customer_email' => $this->customer->email,
+            'subtotal_paise' => 39900,
+            'discount_paise' => 0,
+            'total_paise' => 39900,
+            'currency' => 'INR',
+            'status' => 'paid',
+            'payment_provider' => 'simulator',
+            'paid_at' => now(),
+        ]);
+
+        Entitlement::create([
+            'user_id' => $this->customer->id,
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'granted_at' => now(),
+        ]);
+
+        // Admin removes sold product
+        $this->actingAs($this->admin)->delete("/admin/products/{$product->id}")->assertRedirect();
+
+        // Hidden from public storefront
+        $this->get("/products/{$product->slug}")->assertNotFound();
+        $this->get('/explore?q=Sold+Asset+Pack')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('products.total', 0)
+                ->has('products.data', 0)
+            );
+
+        // Existing buyer still sees it in My Downloads and can download
+        $this->actingAs($this->customer)->get('/my-downloads')->assertOk()->assertSee('Sold Asset Pack');
+
+        $signedUrl = URL::temporarySignedRoute('downloads.file', now()->addMinutes(15), [
+            'product' => $product->id,
+            'file' => $file->id,
+        ]);
+        $this->actingAs($this->customer)->get($signedUrl)->assertOk();
+    }
+
+    public function test_journey_e_failed_payment_grants_no_access_and_repeated_webhook_is_idempotent(): void
+    {
+        config([
+            'services.razorpay.key' => 'rzp_test_key123',
+            'services.razorpay.secret' => 'rzp_test_secret123',
+            'services.razorpay.webhook_secret' => 'whsec_test_123',
+        ]);
+
+        $product = $this->createPublishedProduct('Webhook Test Pack', 79900);
+        $file = $product->files()->firstOrFail();
+
+        $order = Order::create([
+            'order_number' => 'OLT-20261205-WH001',
+            'user_id' => $this->customer->id,
+            'customer_name' => $this->customer->name,
+            'customer_email' => $this->customer->email,
+            'subtotal_paise' => 79900,
+            'discount_paise' => 0,
+            'total_paise' => 79900,
+            'currency' => 'INR',
+            'status' => 'pending',
+            'payment_provider' => 'razorpay',
+            'razorpay_order_id' => 'order_RzpWH001',
+        ]);
+        $order->items()->create([
+            'item_type' => 'product',
+            'item_id' => $product->id,
+            'title_snapshot' => $product->title,
+            'unit_price_paise' => 79900,
+            'license_type_snapshot' => 'commercial',
+        ]);
+
+        // 1. Failed signature verification grants NO access
+        $this->actingAs($this->customer)->postJson('/checkout/verify', [
+            'order_id' => $order->id,
+            'razorpay_order_id' => 'order_RzpWH001',
+            'razorpay_payment_id' => 'pay_bad',
+            'razorpay_signature' => 'invalid_sig',
+        ])->assertStatus(422);
+
+        $this->assertEquals('failed', $order->fresh()->status);
+        $this->assertEquals(0, Entitlement::query()->where('user_id', $this->customer->id)->count());
+
+        $signedUrl = URL::temporarySignedRoute('downloads.file', now()->addMinutes(15), [
+            'product' => $product->id,
+            'file' => $file->id,
+        ]);
+        $this->actingAs($this->customer)->get($signedUrl)->assertForbidden();
+
+        // 2. Customer closed tab, verified webhook arrives twice
+        $payload = json_encode([
+            'event' => 'payment.captured',
+            'payload' => [
+                'payment' => [
+                    'entity' => [
+                        'id' => 'pay_RzpWH_Success',
+                        'order_id' => 'order_RzpWH001',
+                    ],
+                ],
+            ],
+        ]);
+        $sig = hash_hmac('sha256', $payload, 'whsec_test_123');
+
+        $this->postJson('/webhooks/razorpay', json_decode($payload, true), [
+            'X-Razorpay-Signature' => $sig,
+            'X-Razorpay-Event-Id' => 'evt_unique_001',
+        ])->assertOk();
+
+        // Repeated identical webhook
+        $this->postJson('/webhooks/razorpay', json_decode($payload, true), [
+            'X-Razorpay-Signature' => $sig,
+            'X-Razorpay-Event-Id' => 'evt_unique_001',
+        ])->assertOk()->assertJson(['status' => 'already_processed']);
+
+        // Different event_id for same order also remains idempotent
+        $this->postJson('/webhooks/razorpay', json_decode($payload, true), [
+            'X-Razorpay-Signature' => $sig,
+            'X-Razorpay-Event-Id' => 'evt_unique_002',
+        ])->assertOk();
+
+        $this->assertEquals('paid', $order->fresh()->status);
+        $this->assertEquals(1, Entitlement::query()->where('user_id', $this->customer->id)->count());
+        $this->assertEquals(1, $product->fresh()->sales_count);
+        $this->actingAs($this->customer)->get($signedUrl)->assertOk();
+    }
+
+    public function test_customer_cannot_access_another_customers_files_or_admin_routes(): void
+    {
+        $otherCustomer = User::factory()->create(['role' => 'customer']);
+        $product = $this->createPublishedProduct('Private Pack', 29900);
+        $file = $product->files()->firstOrFail();
+
+        $order = Order::create([
+            'order_number' => 'OLT-20261205-PRIV01',
+            'user_id' => $this->customer->id,
+            'customer_name' => $this->customer->name,
+            'customer_email' => $this->customer->email,
+            'subtotal_paise' => 29900,
+            'discount_paise' => 0,
+            'total_paise' => 29900,
+            'currency' => 'INR',
+            'status' => 'paid',
+            'payment_provider' => 'simulator',
+            'paid_at' => now(),
+        ]);
+        Entitlement::create([
+            'user_id' => $this->customer->id,
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'granted_at' => now(),
+        ]);
+
+        $signedUrl = URL::temporarySignedRoute('downloads.file', now()->addMinutes(15), [
+            'product' => $product->id,
+            'file' => $file->id,
+        ]);
+
+        $this->actingAs($otherCustomer)->get($signedUrl)->assertForbidden();
+        $this->actingAs($otherCustomer)->get("/orders/{$order->order_number}/receipt")->assertForbidden();
+        $this->actingAs($otherCustomer)->get('/admin')->assertForbidden();
+    }
+
+    private function createPublishedProduct(string $title, int $pricePaise): Product
+    {
+        $slug = str()->slug($title);
+        $product = Product::create([
+            'category_id' => $this->category->id,
+            'title' => $title,
+            'slug' => $slug,
+            'short_description' => 'Short summary for '.$title,
+            'full_description' => 'Detailed description for '.$title,
+            'product_type' => 'vector',
+            'file_format' => 'SVG, ZIP',
+            'price_paise' => $pricePaise,
+            'is_free' => $pricePaise === 0,
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $path = "downloads/{$slug}.zip";
+        Storage::disk('local')->put($path, 'PK_DUMMY_ZIP_CONTENT');
+
+        ProductFile::create([
+            'product_id' => $product->id,
+            'original_name' => "{$slug}.zip",
+            'display_name' => "{$slug}.zip",
+            'storage_path' => $path,
+            'mime_type' => 'application/zip',
+            'size_bytes' => 20,
+            'version' => '1.0.0',
+            'is_active' => true,
+        ]);
+
+        return $product;
+    }
+}

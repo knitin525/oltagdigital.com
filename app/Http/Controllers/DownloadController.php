@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\DownloadLog;
+use App\Models\Entitlement;
+use App\Models\Product;
+use App\Models\ProductFile;
+use App\Services\GoogleDriveService;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class DownloadController extends Controller
+{
+    public function download(
+        Request $request,
+        Product $product,
+        ProductFile $file,
+        GoogleDriveService $drive
+    ): StreamedResponse|Response {
+        if (! $request->hasValidSignature()) {
+            abort(403, 'Download link has expired or is invalid. Please refresh My Downloads for a new link.');
+        }
+
+        if ($file->product_id !== $product->id || ! $file->is_active) {
+            abort(404, 'File not found.');
+        }
+
+        $user = $request->user();
+        $entitlement = Entitlement::query()
+            ->where('user_id', $user->id)
+            ->where('product_id', $product->id)
+            ->active()
+            ->latest('granted_at')
+            ->first();
+
+        if (! $entitlement && ! $user->isAdmin()) {
+            abort(403, 'You do not have an active licence to download this file.');
+        }
+
+        if ($file->storage_driver === 'google_drive' && $file->external_file_id) {
+            if (! $drive->isConnected()) {
+                abort(503, 'Google Drive storage is temporarily disconnected. Please contact support.');
+            }
+
+            $content = $drive->downloadFileBody($file->external_file_id);
+            $this->recordDownload($request, $product, $file, $entitlement);
+
+            return response($content, 200, [
+                'Content-Type' => $file->mime_type ?: 'application/octet-stream',
+                'Content-Disposition' => 'attachment; filename="'.addslashes($file->original_name).'"',
+                'Content-Length' => (string) strlen($content),
+            ]);
+        }
+
+        if (! Storage::disk('local')->exists($file->storage_path)) {
+            abort(404, 'Stored file is missing.');
+        }
+
+        $this->recordDownload($request, $product, $file, $entitlement);
+
+        return Storage::disk('local')->download(
+            $file->storage_path,
+            $file->original_name
+        );
+    }
+
+    private function recordDownload(
+        Request $request,
+        Product $product,
+        ProductFile $file,
+        ?Entitlement $entitlement
+    ): void {
+        DownloadLog::create([
+            'user_id' => $request->user()->id,
+            'product_id' => $product->id,
+            'product_file_id' => $file->id,
+            'order_id' => $entitlement?->order_id,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'downloaded_at' => now(),
+        ]);
+
+        $product->increment('download_count');
+    }
+}

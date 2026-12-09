@@ -1,0 +1,114 @@
+<?php
+
+use App\Http\Controllers\Admin\AdminBundleController;
+use App\Http\Controllers\Admin\AdminCategoryController;
+use App\Http\Controllers\Admin\AdminCollectionController;
+use App\Http\Controllers\Admin\AdminCouponController;
+use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\AdminOrderController;
+use App\Http\Controllers\Admin\AdminProductController;
+use App\Http\Controllers\Admin\AdminSettingsController;
+use App\Http\Controllers\Admin\GoogleDriveController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CartController;
+use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\CustomerDashboardController;
+use App\Http\Controllers\DownloadController;
+use App\Http\Controllers\StorefrontController;
+use App\Http\Controllers\WebhookController;
+use App\Http\Controllers\WishlistController;
+use Illuminate\Support\Facades\Route;
+
+// Storefront
+Route::get('/', [StorefrontController::class, 'home'])->name('home');
+Route::get('/explore', [StorefrontController::class, 'explore'])->name('explore');
+Route::get('/categories', [StorefrontController::class, 'categories'])->name('categories');
+Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles');
+Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
+Route::get('/products/{slug}', [StorefrontController::class, 'productShow'])->name('products.show');
+Route::get('/support', [StorefrontController::class, 'support'])->name('support');
+
+// Authentication
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login']);
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/register', [AuthController::class, 'register']);
+});
+Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
+
+// Cart
+Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
+Route::post('/cart/add', [CartController::class, 'add'])->name('cart.add');
+Route::delete('/cart/{cartItem}', [CartController::class, 'remove'])->name('cart.remove');
+Route::post('/cart/apply-coupon', [CartController::class, 'applyCoupon'])->name('cart.apply-coupon');
+
+// Webhooks (CSRF-exempt in bootstrap/app.php, verified via HMAC signature)
+Route::post('/webhooks/razorpay', [WebhookController::class, 'razorpay'])->name('webhooks.razorpay');
+
+// Authenticated Customer Routes
+Route::middleware('auth')->group(function () {
+    Route::get('/wishlist', [WishlistController::class, 'index'])->name('wishlist.index');
+    Route::post('/wishlist/toggle', [WishlistController::class, 'toggle'])->name('wishlist.toggle');
+
+    Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout.show');
+    Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->name('checkout.create-order');
+    Route::post('/checkout/verify', [CheckoutController::class, 'verifyPayment'])->name('checkout.verify');
+    Route::post('/checkout/failed', [CheckoutController::class, 'markFailed'])->name('checkout.failed');
+    Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->name('products.claim-free');
+
+    Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
+    Route::get('/orders/{order:order_number}/receipt', [CustomerDashboardController::class, 'receipt'])->name('orders.receipt');
+
+    // Signed private file download (works even if product was removed from storefront after purchase)
+    Route::get('/downloads/{product}/{file}', [DownloadController::class, 'download'])
+        ->withTrashed()
+        ->name('downloads.file');
+});
+
+// Admin Dashboard
+Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+
+    Route::get('/products', [AdminProductController::class, 'index'])->name('products.index');
+    Route::get('/products/create', [AdminProductController::class, 'create'])->name('products.create');
+    Route::post('/products', [AdminProductController::class, 'store'])->name('products.store');
+    Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');
+    Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
+    Route::post('/products/{product}/duplicate', [AdminProductController::class, 'duplicate'])->name('products.duplicate');
+    Route::post('/products/{id}/status', [AdminProductController::class, 'updateStatus'])->name('products.status');
+    Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])->name('products.destroy');
+    Route::delete('/products/{product}/files/{file}', [AdminProductController::class, 'deleteFile'])->name('products.files.destroy');
+    Route::delete('/products/{product}/preview/{index}', [AdminProductController::class, 'deletePreviewMedia'])->name('products.preview.destroy');
+
+    Route::get('/categories', [AdminCategoryController::class, 'index'])->name('categories.index');
+    Route::post('/categories', [AdminCategoryController::class, 'store'])->name('categories.store');
+    Route::put('/categories/{category}', [AdminCategoryController::class, 'update'])->name('categories.update');
+    Route::delete('/categories/{category}', [AdminCategoryController::class, 'destroy'])->name('categories.destroy');
+
+    Route::get('/bundles', [AdminBundleController::class, 'index'])->name('bundles.index');
+    Route::post('/bundles', [AdminBundleController::class, 'store'])->name('bundles.store');
+    Route::put('/bundles/{bundle}', [AdminBundleController::class, 'update'])->name('bundles.update');
+    Route::delete('/bundles/{bundle}', [AdminBundleController::class, 'destroy'])->name('bundles.destroy');
+
+    Route::get('/coupons', [AdminCouponController::class, 'index'])->name('coupons.index');
+    Route::post('/coupons', [AdminCouponController::class, 'store'])->name('coupons.store');
+    Route::put('/coupons/{coupon}', [AdminCouponController::class, 'update'])->name('coupons.update');
+    Route::delete('/coupons/{coupon}', [AdminCouponController::class, 'destroy'])->name('coupons.destroy');
+
+    Route::get('/collections', [AdminCollectionController::class, 'index'])->name('collections.index');
+    Route::post('/collections', [AdminCollectionController::class, 'store'])->name('collections.store');
+    Route::put('/collections/{collection}', [AdminCollectionController::class, 'update'])->name('collections.update');
+    Route::delete('/collections/{collection}', [AdminCollectionController::class, 'destroy'])->name('collections.destroy');
+
+    Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+    Route::post('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+
+    Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
+    Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
+
+    Route::get('/google-drive/connect', [GoogleDriveController::class, 'connect'])->name('google-drive.connect');
+    Route::get('/google-drive/callback', [GoogleDriveController::class, 'callback'])->name('google-drive.callback');
+    Route::post('/google-drive/disconnect', [GoogleDriveController::class, 'disconnect'])->name('google-drive.disconnect');
+    Route::get('/google-drive/files', [GoogleDriveController::class, 'listFiles'])->name('google-drive.files');
+});

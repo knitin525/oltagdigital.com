@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Services\GoogleDriveService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+class GoogleDriveController extends Controller
+{
+    public function connect(Request $request, GoogleDriveService $drive): RedirectResponse
+    {
+        if (! $drive->isOAuthConfigured()) {
+            return redirect('/admin/settings')->with(
+                'error',
+                'Add GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET in .env before connecting Google Drive.'
+            );
+        }
+
+        $state = Str::random(32);
+        $request->session()->put('google_drive_oauth_state', $state);
+
+        return redirect()->away($drive->getAuthorizationUrl($state));
+    }
+
+    public function callback(Request $request, GoogleDriveService $drive): RedirectResponse
+    {
+        $expectedState = $request->session()->pull('google_drive_oauth_state');
+        if (! $expectedState || $expectedState !== $request->query('state')) {
+            return redirect('/admin/settings')->with('error', 'Invalid Google OAuth state.');
+        }
+
+        if ($request->filled('error')) {
+            return redirect('/admin/settings')->with('error', 'Google Drive authorization was cancelled.');
+        }
+
+        $code = (string) $request->query('code', '');
+        if ($code === '') {
+            return redirect('/admin/settings')->with('error', 'Missing authorization code from Google.');
+        }
+
+        try {
+            $drive->exchangeCodeForTokens($code);
+        } catch (\Throwable $e) {
+            return redirect('/admin/settings')->with('error', 'Could not connect Google Drive: '.$e->getMessage());
+        }
+
+        return redirect('/admin/settings')->with('success', 'Google Drive connected successfully!');
+    }
+
+    public function disconnect(GoogleDriveService $drive): RedirectResponse
+    {
+        $drive->disconnect();
+
+        return redirect('/admin/settings')->with('info', 'Google Drive disconnected.');
+    }
+
+    public function listFiles(Request $request, GoogleDriveService $drive): JsonResponse
+    {
+        if (! $drive->isConnected()) {
+            return response()->json(['message' => 'Google Drive is not connected.', 'files' => []], 422);
+        }
+
+        try {
+            $files = $drive->listFiles($request->query('q'));
+            return response()->json(['files' => $files]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage(), 'files' => []], 500);
+        }
+    }
+}

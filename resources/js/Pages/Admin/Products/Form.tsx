@@ -1,0 +1,721 @@
+import React, { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Eye, FileArchive, HardDrive, Trash2, UploadCloud } from 'lucide-react';
+import AdminLayout from '@/Layouts/AdminLayout';
+import { formatBytes } from '@/lib/format';
+
+interface ExistingProduct {
+    id: number;
+    category_id: number | null;
+    title: string;
+    slug: string;
+    short_description: string;
+    full_description: string;
+    product_type: string;
+    file_format: string;
+    compatible_software: string;
+    software_requirements: string;
+    tags: string;
+    price_inr: string;
+    sale_price_inr: string;
+    is_free: boolean;
+    license_type: 'personal' | 'commercial' | 'extended' | 'custom';
+    license_terms: string;
+    thumbnail_url: string | null;
+    preview_type: 'gallery' | 'audio' | 'video';
+    preview_media: { index: number; type: string; url: string | null; label?: string | null }[];
+    status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
+    scheduled_for: string | null;
+    is_featured: boolean;
+    version: string;
+    has_sales: boolean;
+    files: {
+        id: number;
+        display_name: string;
+        storage_driver?: string;
+        external_file_id?: string | null;
+        size_bytes: number;
+        version: string;
+        is_active: boolean;
+    }[];
+}
+
+interface DriveFileItem {
+    id: string;
+    name: string;
+    mimeType?: string;
+    size?: string;
+}
+
+export default function ProductForm({
+    product,
+    categories,
+    googleDriveConnected = false,
+}: {
+    product: ExistingProduct | null;
+    categories: { id: number; name: string }[];
+    googleDriveConnected?: boolean;
+}) {
+    const isEdit = Boolean(product);
+    const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
+    const [loadingDrive, setLoadingDrive] = useState(false);
+    const [driveError, setDriveError] = useState<string | null>(null);
+
+    const { data, setData, post, processing, progress, errors } = useForm<{
+        _method?: string;
+        category_id: string | number;
+        title: string;
+        slug: string;
+        short_description: string;
+        full_description: string;
+        product_type: string;
+        file_format: string;
+        compatible_software: string;
+        software_requirements: string;
+        tags: string;
+        price_inr: string;
+        sale_price_inr: string;
+        is_free: boolean;
+        license_type: 'personal' | 'commercial' | 'extended' | 'custom';
+        license_terms: string;
+        preview_type: 'gallery' | 'audio' | 'video';
+        status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
+        scheduled_for: string;
+        is_featured: boolean;
+        version: string;
+        replace_existing_files: boolean;
+        thumbnail: File | null;
+        preview_files: File[];
+        download_files: File[];
+        google_drive_file_input: string;
+        google_drive_file_name: string;
+    }>({
+        ...(isEdit ? { _method: 'PUT' } : {}),
+        category_id: product?.category_id ?? '',
+        title: product?.title ?? '',
+        slug: product?.slug ?? '',
+        short_description: product?.short_description ?? '',
+        full_description: product?.full_description ?? '',
+        product_type: product?.product_type ?? 'design_template',
+        file_format: product?.file_format ?? 'PSD, PNG',
+        compatible_software: product?.compatible_software ?? '',
+        software_requirements: product?.software_requirements ?? '',
+        tags: product?.tags ?? '',
+        price_inr: product?.price_inr ?? '499',
+        sale_price_inr: product?.sale_price_inr ?? '',
+        is_free: product?.is_free ?? false,
+        license_type: product?.license_type ?? 'commercial',
+        license_terms: product?.license_terms ?? '',
+        preview_type: product?.preview_type ?? 'gallery',
+        status: product?.status ?? 'draft',
+        scheduled_for: product?.scheduled_for ?? '',
+        is_featured: product?.is_featured ?? false,
+        version: product?.version ?? '1.0.0',
+        replace_existing_files: false,
+        thumbnail: null,
+        preview_files: [],
+        download_files: [],
+        google_drive_file_input: '',
+        google_drive_file_name: '',
+    });
+
+    const loadDriveFiles = async () => {
+        setLoadingDrive(true);
+        setDriveError(null);
+        try {
+            const res = await fetch('/admin/google-drive/files', {
+                headers: { Accept: 'application/json' },
+            });
+            const json = await res.json();
+            if (!res.ok) {
+                setDriveError(json.message || 'Unable to load Google Drive files.');
+            } else {
+                setDriveFiles(json.files || []);
+            }
+        } catch {
+            setDriveError('Could not reach Google Drive.');
+        } finally {
+            setLoadingDrive(false);
+        }
+    };
+
+    const submit = (e: React.FormEvent, overrideStatus?: ExistingProduct['status']) => {
+        e.preventDefault();
+        if (overrideStatus) {
+            data.status = overrideStatus;
+        }
+        const url = isEdit ? `/admin/products/${product!.id}` : '/admin/products';
+        post(url, { forceFormData: true });
+    };
+
+    const errorList = Object.entries(errors);
+
+    return (
+        <AdminLayout title={isEdit ? `Edit: ${product!.title}` : 'Add New Product'}>
+            <Head title={isEdit ? `Edit ${product!.title}` : 'Add Product'} />
+
+            <form onSubmit={(e) => submit(e)} className="space-y-8">
+                {errorList.length > 0 && (
+                    <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 space-y-1">
+                        <div className="font-semibold">Please fix the following before saving:</div>
+                        <ul className="list-disc pl-5 text-xs space-y-0.5">
+                            {errorList.map(([field, msg]) => (
+                                <li key={field}>{msg}</li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+
+                {progress && (
+                    <div className="rounded-xl bg-white border border-emerald-200 p-4">
+                        <div className="flex justify-between text-xs text-[#28A745] font-semibold mb-1.5">
+                            <span>Uploading files...</span>
+                            <span>{progress.percentage}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-zinc-200 overflow-hidden">
+                            <div
+                                className="h-full bg-[#28A745] transition-all"
+                                style={{ width: `${progress.percentage}%` }}
+                            />
+                        </div>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    <div className="lg:col-span-8 space-y-6">
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
+                            <h2 className="font-display font-bold text-lg text-zinc-900">Product Details</h2>
+
+                            <div>
+                                <label htmlFor="title" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                    Title *
+                                </label>
+                                <input
+                                    id="title"
+                                    type="text"
+                                    required
+                                    value={data.title}
+                                    onChange={(e) => setData('title', e.target.value)}
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label htmlFor="slug" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        URL Slug (auto-generated if blank)
+                                    </label>
+                                    <input
+                                        id="slug"
+                                        type="text"
+                                        value={data.slug}
+                                        onChange={(e) => setData('slug', e.target.value)}
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900 font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="category_id" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Category
+                                    </label>
+                                    <select
+                                        id="category_id"
+                                        value={data.category_id}
+                                        onChange={(e) => setData('category_id', e.target.value)}
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                    >
+                                        <option value="">Uncategorized</option>
+                                        {categories.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label htmlFor="short_description" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                    Short Description *
+                                </label>
+                                <input
+                                    id="short_description"
+                                    type="text"
+                                    required
+                                    maxLength={500}
+                                    value={data.short_description}
+                                    onChange={(e) => setData('short_description', e.target.value)}
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                />
+                            </div>
+
+                            <div>
+                                <label htmlFor="full_description" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                    Full Description *
+                                </label>
+                                <textarea
+                                    id="full_description"
+                                    required
+                                    rows={6}
+                                    value={data.full_description}
+                                    onChange={(e) => setData('full_description', e.target.value)}
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
+                            <h2 className="font-display font-bold text-lg text-zinc-900">
+                                Format, Software & Tags
+                            </h2>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Product Type
+                                    </label>
+                                    <select
+                                        value={data.product_type}
+                                        onChange={(e) => setData('product_type', e.target.value)}
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
+                                    >
+                                        <option value="design_template">Design Template</option>
+                                        <option value="psd">PSD Mockup / File</option>
+                                        <option value="vector">Vector Graphic</option>
+                                        <option value="video_template">Video Template</option>
+                                        <option value="audio_pack">Audio Pack</option>
+                                        <option value="preset">Preset / LUT</option>
+                                        <option value="ebook">E-Book / Guide</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        File Format *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={data.file_format}
+                                        onChange={(e) => setData('file_format', e.target.value)}
+                                        placeholder="SVG, AI, EPS"
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Version
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={data.version}
+                                        onChange={(e) => setData('version', e.target.value)}
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Compatible Software (comma-separated)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={data.compatible_software}
+                                        onChange={(e) => setData('compatible_software', e.target.value)}
+                                        placeholder="Adobe Illustrator, Figma"
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Tags (comma-separated)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={data.tags}
+                                        onChange={(e) => setData('tags', e.target.value)}
+                                        placeholder="minimal, branding, social"
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                    Software Requirements Note
+                                </label>
+                                <input
+                                    type="text"
+                                    value={data.software_requirements}
+                                    onChange={(e) => setData('software_requirements', e.target.value)}
+                                    placeholder="Requires Adobe Photoshop CC 2020 or newer."
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-5">
+                            <h2 className="font-display font-bold text-lg text-zinc-900">
+                                Previews & Private Downloadable Files
+                            </h2>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Thumbnail Image (Public)
+                                    </label>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={(e) => setData('thumbnail', e.target.files?.[0] ?? null)}
+                                        className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-zinc-100 file:text-zinc-900"
+                                    />
+                                    {product?.thumbnail_url && (
+                                        <img
+                                            src={product.thumbnail_url}
+                                            alt="Current thumbnail"
+                                            className="mt-2 h-20 rounded-lg object-cover border border-zinc-200"
+                                        />
+                                    )}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                        Primary Preview Type
+                                    </label>
+                                    <select
+                                        value={data.preview_type}
+                                        onChange={(e) =>
+                                            setData('preview_type', e.target.value as ExistingProduct['preview_type'])
+                                        }
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
+                                    >
+                                        <option value="gallery">Image Gallery</option>
+                                        <option value="audio">Audio Sample Player</option>
+                                        <option value="video">Video Preview Player</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                    Upload Preview Media (Images, MP3/WAV audio samples, or MP4 video)
+                                </label>
+                                <input
+                                    type="file"
+                                    multiple
+                                    accept="image/*,audio/*,video/*"
+                                    onChange={(e) => setData('preview_files', Array.from(e.target.files || []))}
+                                    className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-zinc-100 file:text-zinc-900"
+                                />
+                                {product && product.preview_media.length > 0 && (
+                                    <div className="mt-3 flex flex-wrap gap-2">
+                                        {product.preview_media.map((m) => (
+                                            <div
+                                                key={m.index}
+                                                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-100 border border-zinc-200 text-xs text-zinc-800"
+                                            >
+                                                <span className="truncate max-w-[160px]">{m.label || m.type}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        router.delete(`/admin/products/${product.id}/preview/${m.index}`, {
+                                                            preserveScroll: true,
+                                                        })
+                                                    }
+                                                    className="text-rose-600 hover:text-rose-500"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="pt-4 border-t border-zinc-200 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
+                                        <UploadCloud className="w-4 h-4 text-[#28A745]" />
+                                        Private Downloadable Files (Stored Securely)
+                                    </label>
+                                    {isEdit && (
+                                        <label className="flex items-center gap-2 text-xs text-zinc-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={data.replace_existing_files}
+                                                onChange={(e) => setData('replace_existing_files', e.target.checked)}
+                                                className="rounded border-zinc-300"
+                                            />
+                                            Replace previous version files
+                                        </label>
+                                    )}
+                                </div>
+                                <input
+                                    type="file"
+                                    multiple
+                                    onChange={(e) => setData('download_files', Array.from(e.target.files || []))}
+                                    className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#28A745] file:text-white"
+                                />
+
+                                {/* Attach from Google Drive */}
+                                <div className="rounded-xl bg-[#F8F9FB] border border-zinc-200 p-4 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                                            <HardDrive className="w-4 h-4 text-[#28A745]" />
+                                            <span>Or Attach from Google Drive</span>
+                                        </div>
+                                        {googleDriveConnected ? (
+                                            <button
+                                                type="button"
+                                                onClick={loadDriveFiles}
+                                                disabled={loadingDrive}
+                                                className="px-3 py-1.5 rounded-lg bg-white border border-zinc-300 hover:border-[#28A745] text-xs font-semibold text-zinc-800"
+                                            >
+                                                {loadingDrive ? 'Loading Drive...' : 'Browse My Drive'}
+                                            </button>
+                                        ) : (
+                                            <Link
+                                                href="/admin/settings"
+                                                className="text-[11px] font-semibold text-[#28A745] hover:underline"
+                                            >
+                                                Connect Google Drive in Settings →
+                                            </Link>
+                                        )}
+                                    </div>
+
+                                    {driveError && (
+                                        <p className="text-xs text-rose-600">{driveError}</p>
+                                    )}
+
+                                    {driveFiles.length > 0 && (
+                                        <div className="max-h-40 overflow-y-auto divide-y divide-zinc-200 rounded-lg bg-white border border-zinc-200">
+                                            {driveFiles.map((df) => (
+                                                <button
+                                                    key={df.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setData('google_drive_file_input', df.id);
+                                                        setData('google_drive_file_name', df.name);
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between gap-2"
+                                                >
+                                                    <span className="truncate font-medium text-zinc-900">
+                                                        {df.name}
+                                                    </span>
+                                                    <span className="text-[11px] text-[#28A745] font-semibold shrink-0">
+                                                        Select
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <input
+                                            type="text"
+                                            value={data.google_drive_file_input}
+                                            onChange={(e) => setData('google_drive_file_input', e.target.value)}
+                                            placeholder="Paste Google Drive File URL or File ID"
+                                            className="w-full rounded-lg bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-900"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={data.google_drive_file_name}
+                                            onChange={(e) => setData('google_drive_file_name', e.target.value)}
+                                            placeholder="Display filename (e.g. pack-v1.zip)"
+                                            className="w-full rounded-lg bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-900"
+                                        />
+                                    </div>
+                                </div>
+
+                                {product && product.files.length > 0 && (
+                                    <div className="divide-y divide-zinc-200 rounded-xl bg-[#F8F9FB] border border-zinc-200">
+                                        {product.files.map((f) => (
+                                            <div
+                                                key={f.id}
+                                                className="px-3.5 py-2.5 flex items-center justify-between text-xs"
+                                            >
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <FileArchive className="w-4 h-4 text-[#28A745] shrink-0" />
+                                                    <span className="truncate text-zinc-900">{f.display_name}</span>
+                                                    {f.storage_driver === 'google_drive' && (
+                                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                                                            Google Drive
+                                                        </span>
+                                                    )}
+                                                    {!f.is_active && (
+                                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-200 text-zinc-600">
+                                                            Old version
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-3 shrink-0">
+                                                    <span className="text-zinc-500">
+                                                        v{f.version} • {formatBytes(f.size_bytes)}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            router.delete(`/admin/products/${product.id}/files/${f.id}`, {
+                                                                preserveScroll: true,
+                                                            })
+                                                        }
+                                                        className="text-zinc-400 hover:text-rose-600"
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="lg:col-span-4 space-y-6">
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
+                            <h2 className="font-display font-bold text-base text-zinc-900">Pricing (INR)</h2>
+
+                            <label className="flex items-center gap-2 text-xs text-zinc-700">
+                                <input
+                                    type="checkbox"
+                                    checked={data.is_free}
+                                    onChange={(e) => setData('is_free', e.target.checked)}
+                                    className="rounded border-zinc-300 text-[#28A745]"
+                                />
+                                Offer as a Free Sample
+                            </label>
+
+                            {!data.is_free && (
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-medium text-zinc-700 mb-1">
+                                            Price (₹ INR) *
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            required
+                                            value={data.price_inr}
+                                            onChange={(e) => setData('price_inr', e.target.value)}
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-zinc-700 mb-1">
+                                            Sale Price (₹)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value={data.sale_price_inr}
+                                            onChange={(e) => setData('sale_price_inr', e.target.value)}
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
+                            <h2 className="font-display font-bold text-base text-zinc-900">Licence</h2>
+                            <select
+                                value={data.license_type}
+                                onChange={(e) =>
+                                    setData('license_type', e.target.value as ExistingProduct['license_type'])
+                                }
+                                className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
+                            >
+                                <option value="personal">Personal Licence</option>
+                                <option value="commercial">Commercial Licence</option>
+                                <option value="extended">Extended Commercial</option>
+                                <option value="custom">Custom Terms</option>
+                            </select>
+                            <textarea
+                                rows={3}
+                                value={data.license_terms}
+                                onChange={(e) => setData('license_terms', e.target.value)}
+                                placeholder="Describe what buyers are allowed to do..."
+                                className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-900"
+                            />
+                        </div>
+
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
+                            <h2 className="font-display font-bold text-base text-zinc-900">Publishing</h2>
+
+                            <select
+                                value={data.status}
+                                onChange={(e) =>
+                                    setData('status', e.target.value as ExistingProduct['status'])
+                                }
+                                className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
+                            >
+                                <option value="draft">Draft</option>
+                                <option value="published">Published (Live)</option>
+                                <option value="scheduled">Scheduled</option>
+                                <option value="unpublished">Unpublished</option>
+                                <option value="archived">Archived</option>
+                            </select>
+
+                            {data.status === 'scheduled' && (
+                                <div>
+                                    <label className="block text-xs text-zinc-600 mb-1">Publish At</label>
+                                    <input
+                                        type="datetime-local"
+                                        value={data.scheduled_for}
+                                        onChange={(e) => setData('scheduled_for', e.target.value)}
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-900"
+                                    />
+                                </div>
+                            )}
+
+                            <label className="flex items-center gap-2 text-xs text-zinc-700">
+                                <input
+                                    type="checkbox"
+                                    checked={data.is_featured}
+                                    onChange={(e) => setData('is_featured', e.target.checked)}
+                                    className="rounded border-zinc-300 text-[#28A745]"
+                                />
+                                Feature on Homepage
+                            </label>
+
+                            <div className="space-y-2.5 pt-2">
+                                <button
+                                    type="submit"
+                                    disabled={processing}
+                                    className="w-full py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-sm font-semibold text-white"
+                                >
+                                    {processing ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Product'}
+                                </button>
+
+                                {data.status !== 'published' && (
+                                    <button
+                                        type="button"
+                                        disabled={processing}
+                                        onClick={(e) => submit(e, 'published')}
+                                        className="w-full py-2.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-xs font-semibold text-white"
+                                    >
+                                        Publish Immediately
+                                    </button>
+                                )}
+
+                                {isEdit && (
+                                    <Link
+                                        href={`/products/${product!.slug}?preview=1`}
+                                        className="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-900 inline-flex items-center justify-center gap-1.5"
+                                    >
+                                        <Eye className="w-3.5 h-3.5" /> Preview as Customer
+                                    </Link>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </AdminLayout>
+    );
+}
