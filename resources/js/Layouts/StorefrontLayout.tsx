@@ -152,8 +152,8 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
             </div>
 
             <header className="sticky top-0 z-50 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-24 flex items-center justify-between gap-6">
-                    <div className="flex items-center gap-12">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 sm:h-22 flex items-center justify-between gap-4 xl:gap-6">
+                    <div className="flex items-center gap-5 xl:gap-8 shrink-0">
                         <Link
                             href="/"
                             className="flex items-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-lg"
@@ -161,11 +161,11 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             <img
                                 src="/images/brand/oltag-logo-dark-green.png"
                                 alt="Oltag Digital Marketplace"
-                                className="h-14 sm:h-16 w-auto object-contain"
+                                className="h-11 sm:h-13 w-auto object-contain"
                             />
                         </Link>
 
-                        <nav className="hidden lg:flex items-center gap-9 text-lg font-semibold text-zinc-700">
+                        <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm xl:text-base font-semibold text-zinc-700 whitespace-nowrap">
                             <Link href="/explore" className="hover:text-[#28A745] transition-colors">
                                 Explore
                             </Link>
@@ -181,20 +181,20 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                         </nav>
                     </div>
 
-                    <div className="flex items-center gap-3 sm:gap-4">
+                    <div className="flex items-center justify-end gap-2 sm:gap-2.5 xl:gap-3 min-w-0 flex-1">
                         <form
                             onSubmit={handleSearch}
-                            className="hidden md:flex w-64 lg:w-72 relative"
+                            className="hidden md:flex w-44 lg:w-48 xl:w-64 min-w-[150px] shrink relative"
                             role="search"
                         >
-                            <Search className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                                 type="search"
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Search templates, vectors..."
                                 aria-label="Search digital products"
-                                className="w-full bg-zinc-100 border border-zinc-200 rounded-full pl-11 pr-4 py-2.5 text-sm sm:text-base text-zinc-900 placeholder-zinc-500 focus:outline-none focus:bg-white focus:border-[#28A745] focus:ring-1 focus:ring-[#28A745]"
+                                className="w-full bg-zinc-100 border border-zinc-200 rounded-full pl-9 pr-3.5 py-2 text-sm text-zinc-900 placeholder-zinc-500 focus:outline-none focus:bg-white focus:border-[#28A745] focus:ring-1 focus:ring-[#28A745]"
                             />
                         </form>
 
@@ -240,14 +240,14 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             <div className="hidden sm:flex items-center gap-2 shrink-0">
                                 <Link
                                     href="/dashboard"
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-sm font-semibold text-zinc-900 whitespace-nowrap transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs xl:text-sm font-semibold text-zinc-900 whitespace-nowrap transition-colors"
                                 >
                                     <LayoutDashboard className="w-4 h-4 shrink-0 text-[#28A745]" />
                                     <span>Dashboard</span>
                                 </Link>
                                 <Link
                                     href="/my-downloads"
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-sm font-semibold text-white whitespace-nowrap transition-colors shadow-xs"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-xs xl:text-sm font-semibold text-white whitespace-nowrap transition-colors shadow-xs"
                                 >
                                     <Download className="w-4 h-4 shrink-0" />
                                     <span>My Downloads</span>
