@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminProductController;
 use App\Http\Controllers\Admin\AdminSettingsController;
+use App\Http\Controllers\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Admin\GoogleDriveController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
@@ -35,6 +36,10 @@ Route::post('/support', [StorefrontController::class, 'submitSupportQuery'])
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
+    Route::get('/two-factor-challenge', [AuthController::class, 'showTwoFactorChallenge'])->name('two-factor.login');
+    Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactorChallenge'])
+        ->middleware('throttle:10,1')
+        ->name('two-factor.verify');
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register']);
 });
@@ -110,6 +115,10 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
+    Route::post('/settings/two-factor/enable', [AdminTwoFactorController::class, 'enable'])->name('two-factor.enable');
+    Route::post('/settings/two-factor/confirm', [AdminTwoFactorController::class, 'confirm'])->name('two-factor.confirm');
+    Route::post('/settings/two-factor/recovery-codes', [AdminTwoFactorController::class, 'regenerateRecoveryCodes'])->name('two-factor.recovery-codes');
+    Route::post('/settings/two-factor/disable', [AdminTwoFactorController::class, 'disable'])->name('two-factor.disable');
 
     Route::get('/google-drive/connect', [GoogleDriveController::class, 'connect'])->name('google-drive.connect');
     Route::get('/google-drive/callback', [GoogleDriveController::class, 'callback'])->name('google-drive.callback');

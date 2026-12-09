@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CartItem;
 use App\Models\User;
+use App\Services\TwoFactorAuthService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,25 +29,114 @@ class AuthController extends Controller
         ]);
 
         $oldSessionId = $request->session()->getId();
+        $email = strtolower(trim($credentials['email']));
+        $remember = $request->boolean('remember');
 
-        if (! Auth::attempt([
-            'email' => strtolower(trim($credentials['email'])),
-            'password' => $credentials['password'],
-        ], $request->boolean('remember'))) {
+        $user = User::query()->where('email', $email)->first();
+
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             return back()->withErrors([
                 'email' => 'These credentials do not match our records.',
             ])->onlyInput('email');
         }
 
+        if ($user->isAdmin() && $user->hasTwoFactorEnabled()) {
+            $request->session()->put('two_factor', [
+                'login_id' => $user->id,
+                'remember' => $remember,
+                'redirect' => $request->input('redirect'),
+                'old_session_id' => $oldSessionId,
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ]);
+            $request->session()->regenerate();
+
+            return redirect('/two-factor-challenge');
+        }
+
+        Auth::login($user, $remember);
         $request->session()->regenerate();
-        $this->mergeGuestCart($oldSessionId, $request->user());
+        $this->mergeGuestCart($oldSessionId, $user);
 
         $redirect = $request->input('redirect');
         if ($redirect && str_starts_with($redirect, '/')) {
             return redirect($redirect);
         }
 
-        return redirect()->intended($request->user()->isAdmin() ? '/admin' : '/my-downloads');
+        return redirect()->intended($user->isAdmin() ? '/admin' : '/my-downloads');
+    }
+
+    public function showTwoFactorChallenge(Request $request): Response|RedirectResponse
+    {
+        $pending = $request->session()->get('two_factor');
+        if (! is_array($pending) || empty($pending['login_id']) || ($pending['expires_at'] ?? 0) < now()->timestamp) {
+            $request->session()->forget('two_factor');
+
+            return redirect('/login')->with('error', 'Please sign in again to verify your authenticator code.');
+        }
+
+        return Inertia::render('Auth/TwoFactorChallenge');
+    }
+
+    public function verifyTwoFactorChallenge(Request $request, TwoFactorAuthService $twoFactor): RedirectResponse
+    {
+        $validated = $request->validate([
+            'code' => ['nullable', 'string'],
+            'recovery_code' => ['nullable', 'string'],
+        ]);
+
+        $pending = $request->session()->get('two_factor');
+        if (! is_array($pending) || empty($pending['login_id']) || ($pending['expires_at'] ?? 0) < now()->timestamp) {
+            $request->session()->forget('two_factor');
+
+            return redirect('/login')->with('error', 'Two-factor session expired. Please sign in again.');
+        }
+
+        $user = User::query()->find($pending['login_id']);
+        if (! $user || ! $user->hasTwoFactorEnabled()) {
+            $request->session()->forget('two_factor');
+
+            return redirect('/login')->with('error', 'Unable to verify account. Please sign in again.');
+        }
+
+        $code = trim((string) ($validated['code'] ?? ''));
+        $recoveryCode = trim((string) ($validated['recovery_code'] ?? ''));
+
+        if ($code === '' && $recoveryCode === '') {
+            return back()->withErrors([
+                'code' => 'Enter the 6-digit code from your Authenticator app or a recovery code.',
+            ]);
+        }
+
+        $verified = false;
+        if ($code !== '') {
+            $verified = $twoFactor->verifyCode((string) $user->two_factor_secret, $code);
+        } elseif ($recoveryCode !== '') {
+            $verified = $twoFactor->consumeRecoveryCode($user, $recoveryCode);
+        }
+
+        if (! $verified) {
+            return back()->withErrors([
+                'code' => 'Invalid authenticator code or recovery code.',
+            ]);
+        }
+
+        $remember = (bool) ($pending['remember'] ?? false);
+        $redirect = $pending['redirect'] ?? null;
+        $oldSessionId = (string) ($pending['old_session_id'] ?? '');
+
+        $request->session()->forget('two_factor');
+        Auth::login($user, $remember);
+        $request->session()->regenerate();
+
+        if ($oldSessionId !== '') {
+            $this->mergeGuestCart($oldSessionId, $user);
+        }
+
+        if (is_string($redirect) && str_starts_with($redirect, '/')) {
+            return redirect($redirect);
+        }
+
+        return redirect()->intended($user->isAdmin() ? '/admin' : '/my-downloads');
     }
 
     public function showRegister(Request $request): Response
