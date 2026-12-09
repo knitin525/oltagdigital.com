@@ -55,4 +55,12 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY', ''),
     ],
 
+    'adsense' => [
+        'publisher_id' => env('ADSENSE_PUBLISHER_ID', 'ca-pub-9067808309837795'),
+        'verification_enabled' => filter_var(env('ADSENSE_VERIFICATION_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'ads_enabled' => filter_var(env('ADSENSE_ADS_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'auto_ads_enabled' => filter_var(env('ADSENSE_AUTO_ADS_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'emergency_disable' => filter_var(env('ADSENSE_EMERGENCY_DISABLE', false), FILTER_VALIDATE_BOOL),
+    ],
+
 ];

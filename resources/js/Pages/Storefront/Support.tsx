@@ -245,6 +245,21 @@ export default function Support() {
                             </p>
                         </div>
                     </div>
+
+                    <div className="pt-3 border-t border-zinc-200 flex flex-wrap gap-4 text-xs font-medium text-zinc-600">
+                        <Link href="/about" className="hover:text-[#28A745] underline">
+                            About Us
+                        </Link>
+                        <Link href="/privacy-policy" className="hover:text-[#28A745] underline">
+                            Privacy Policy
+                        </Link>
+                        <Link href="/terms" className="hover:text-[#28A745] underline">
+                            Terms &amp; Conditions
+                        </Link>
+                        <Link href="/cookie-policy" className="hover:text-[#28A745] underline">
+                            Cookie Policy
+                        </Link>
+                    </div>
                 </div>
             </div>
         </StorefrontLayout>

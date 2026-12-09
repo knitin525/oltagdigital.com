@@ -1,10 +1,35 @@
 import React, { useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { CheckCircle2, Copy, HardDrive, KeyRound, Link2Off, ShieldCheck, ShieldOff } from 'lucide-react';
+import { CheckCircle2, Copy, HardDrive, KeyRound, Link2Off, Megaphone, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
+
+interface AdSenseSettings {
+    publisher_id: string;
+    verification_enabled: boolean;
+    global_enabled: boolean;
+    main_enabled: boolean;
+    pdf_enabled: boolean;
+    auto_ads_enabled: boolean;
+    desktop_enabled: boolean;
+    mobile_enabled: boolean;
+    emergency_disable: boolean;
+    consent_required: boolean;
+    allowed_pages: string[];
+    slot_ids: Record<string, string>;
+}
+
+const MAIN_PAGE_OPTIONS = [
+    { key: 'home', label: 'Home' },
+    { key: 'explore', label: 'Explore' },
+    { key: 'categories', label: 'Categories' },
+    { key: 'bundles', label: 'Bundles' },
+    { key: 'product_detail', label: 'Product Detail' },
+    { key: 'support', label: 'Support' },
+];
 
 export default function AdminSettingsIndex({
     settings,
+    adsense,
     googleDrive,
     twoFactor,
 }: {
@@ -16,6 +41,7 @@ export default function AdminSettingsIndex({
         announcement_text: string;
         refund_policy_summary: string;
     };
+    adsense: AdSenseSettings;
     googleDrive: {
         configured: boolean;
         connected: boolean;
@@ -34,6 +60,7 @@ export default function AdminSettingsIndex({
 }) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const form = useForm(settings);
+    const adSenseForm = useForm<AdSenseSettings>(adsense);
     const confirmTwoFactorForm = useForm({ code: '' });
     const passwordForm = useForm({ current_password: '' });
     const [showRecoveryCodes, setShowRecoveryCodes] = useState(false);
@@ -42,6 +69,19 @@ export default function AdminSettingsIndex({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         form.post('/admin/settings');
+    };
+
+    const submitAdSense = (e: React.FormEvent) => {
+        e.preventDefault();
+        adSenseForm.post('/admin/settings/adsense', { preserveScroll: true });
+    };
+
+    const toggleAllowedPage = (pageKey: string) => {
+        const current = adSenseForm.data.allowed_pages || [];
+        const next = current.includes(pageKey)
+            ? current.filter((item) => item !== pageKey)
+            : [...current, pageKey];
+        adSenseForm.setData('allowed_pages', next);
     };
 
     const handleConfirmTwoFactor = (e: React.FormEvent) => {
@@ -86,9 +126,10 @@ export default function AdminSettingsIndex({
         <AdminLayout title="Support & Store Settings">
             <Head title="Support & Settings" />
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-7 space-y-6">
                 <form
                     onSubmit={submit}
-                    className="lg:col-span-7 rounded-2xl bg-white border border-zinc-200 p-6 space-y-4"
+                    className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4"
                 >
                     <h2 className="font-display font-bold text-base text-zinc-900">
                         Storefront &amp; Support Details
@@ -172,6 +213,168 @@ export default function AdminSettingsIndex({
                         Save Settings
                     </button>
                 </form>
+
+                {/* Google AdSense Verification & Controls */}
+                <form
+                    onSubmit={submitAdSense}
+                    className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4"
+                >
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                            <span className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                                <Megaphone className="w-5 h-5" />
+                            </span>
+                            <div>
+                                <h2 className="font-display font-bold text-base text-zinc-900">
+                                    Google AdSense Controls
+                                </h2>
+                                <p className="text-xs text-zinc-500">
+                                    Keep visible ads off until Google AdSense approval and owner confirmation
+                                </p>
+                            </div>
+                        </div>
+                        <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                                adSenseForm.data.emergency_disable
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : adSenseForm.data.global_enabled
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                            }`}
+                        >
+                            {adSenseForm.data.emergency_disable
+                                ? 'Emergency Off'
+                                : adSenseForm.data.global_enabled
+                                  ? 'Ads Active'
+                                  : 'Verification Only'}
+                        </span>
+                    </div>
+
+                    <div className="rounded-xl bg-rose-50/70 border border-rose-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-xs text-rose-900 font-medium">
+                            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                            Emergency Disable Switch (blocks all AdSense scripts &amp; slots immediately)
+                        </div>
+                        <input
+                            type="checkbox"
+                            checked={adSenseForm.data.emergency_disable}
+                            onChange={(e) => adSenseForm.setData('emergency_disable', e.target.checked)}
+                            className="h-4 w-4 accent-rose-600"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-medium text-zinc-700 mb-1">
+                            AdSense Publisher ID
+                        </label>
+                        <input
+                            type="text"
+                            required
+                            value={adSenseForm.data.publisher_id}
+                            onChange={(e) => adSenseForm.setData('publisher_id', e.target.value)}
+                            className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2 text-sm font-mono text-zinc-900"
+                        />
+                        {adSenseForm.errors.publisher_id && (
+                            <p className="text-xs text-rose-600 mt-1">{adSenseForm.errors.publisher_id}</p>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        {[
+                            ['verification_enabled', 'Verification Script (Head Tag)'],
+                            ['global_enabled', 'Global Visible Ads (Master)'],
+                            ['main_enabled', 'Main Domain Ads (oltagdigital.com)'],
+                            ['pdf_enabled', 'PDF Subdomain Ads (pdf.oltagdigital.com)'],
+                            ['desktop_enabled', 'Desktop Ad Placements'],
+                            ['mobile_enabled', 'Mobile Ad Placements'],
+                            ['auto_ads_enabled', 'Auto Ads (Recommended: Off)'],
+                            ['consent_required', 'Require GDPR Consent Cookie'],
+                        ].map(([field, label]) => (
+                            <label
+                                key={field}
+                                className="flex items-center justify-between rounded-xl border border-zinc-200 px-3 py-2 cursor-pointer"
+                            >
+                                <span className="text-zinc-700 font-medium">{label}</span>
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(
+                                        adSenseForm.data[field as keyof AdSenseSettings]
+                                    )}
+                                    onChange={(e) =>
+                                        adSenseForm.setData(
+                                            field as keyof AdSenseSettings,
+                                            e.target.checked as never
+                                        )
+                                    }
+                                    className="h-4 w-4 accent-[#28A745]"
+                                />
+                            </label>
+                        ))}
+                    </div>
+
+                    <div>
+                        <div className="text-xs font-medium text-zinc-700 mb-1.5">
+                            Allowed Storefront Pages (When Visible Ads Enabled)
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {MAIN_PAGE_OPTIONS.map((page) => {
+                                const checked = (adSenseForm.data.allowed_pages || []).includes(page.key);
+                                return (
+                                    <button
+                                        key={page.key}
+                                        type="button"
+                                        onClick={() => toggleAllowedPage(page.key)}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                                            checked
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                                : 'bg-white border-zinc-200 text-zinc-600'
+                                        }`}
+                                    >
+                                        {page.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                            ['main_horizontal', 'Main Banner Slot ID'],
+                            ['pdf_home_top', 'PDF Home Top Slot ID'],
+                            ['pdf_home_bottom', 'PDF Home Bottom Slot ID'],
+                            ['pdf_blog_horizontal', 'PDF Blog Slot ID'],
+                            ['pdf_tool_footer', 'PDF Tool Footer Slot ID'],
+                        ].map(([slotKey, slotLabel]) => (
+                            <div key={slotKey}>
+                                <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                                    {slotLabel}
+                                </label>
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    placeholder="Leave blank until approved"
+                                    value={adSenseForm.data.slot_ids?.[slotKey] ?? ''}
+                                    onChange={(e) =>
+                                        adSenseForm.setData('slot_ids', {
+                                            ...(adSenseForm.data.slot_ids || {}),
+                                            [slotKey]: e.target.value,
+                                        })
+                                    }
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs font-mono text-zinc-900"
+                                />
+                            </div>
+                        ))}
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={adSenseForm.processing}
+                        className="px-6 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-sm font-semibold text-white"
+                    >
+                        Save AdSense Settings
+                    </button>
+                </form>
+                </div>
 
                 {/* Right Column: Google Drive + Admin 2FA */}
                 <div className="lg:col-span-5 space-y-6">

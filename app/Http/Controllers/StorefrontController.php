@@ -284,6 +284,126 @@ class StorefrontController extends Controller
         return Inertia::render('Storefront/Support');
     }
 
+    public function about(): Response
+    {
+        return Inertia::render('Storefront/Policy', [
+            'slug' => 'about',
+            'title' => 'About Oltag Digital',
+            'subtitle' => 'Creative digital assets, commercial design packs, and privacy-first productivity tools.',
+            'sections' => [
+                [
+                    'heading' => 'Who We Are',
+                    'body' => [
+                        'Oltag Digital is an independent digital creative storefront and developer utility platform offering original vector graphics, PSD and Figma templates, audio packs, creator e-books, and browser-based PDF tools.',
+                    ],
+                ],
+                [
+                    'heading' => 'Digital Delivery & Client-Side Privacy',
+                    'body' => [
+                        'All marketplace products purchased on oltagdigital.com are delivered digitally with verified checkout and signed time-limited downloads.',
+                        'Our companion PDF platform at pdf.oltagdigital.com processes documents locally inside your browser via WebAssembly so sensitive user files are not uploaded to remote servers.',
+                    ],
+                ],
+                [
+                    'heading' => 'Contact Information',
+                    'body' => [
+                        'For licensing questions, customer support, or copyright inquiries, reach us at {{SUPPORT_EMAIL}} or through the Contact Support form.',
+                    ],
+                ],
+            ],
+        ]);
+    }
+
+    public function privacyPolicy(): Response
+    {
+        return Inertia::render('Storefront/Policy', [
+            'slug' => 'privacy-policy',
+            'title' => 'Privacy Policy',
+            'subtitle' => 'How Oltag Digital handles account details, digital orders, security logs, and advertising services.',
+            'sections' => [
+                [
+                    'heading' => 'Information We Collect',
+                    'body' => [
+                        'When you register, purchase a digital product, or submit a support query, we collect only the name, email address, and order metadata needed to fulfil your digital licence and email your invoice.',
+                        'Payment transactions are handled by Razorpay; Oltag Digital does not store raw card numbers or banking credentials.',
+                    ],
+                ],
+                [
+                    'heading' => 'Google AdSense & Third-Party Services',
+                    'body' => [
+                        'We partner with Google AdSense for site verification and future compliant advertising placements on public content pages.',
+                        'Third-party vendors, including Google, may use cookies or device identifiers in accordance with applicable privacy laws and user consent preferences. You may manage personalized advertising settings via Google Ads Settings.',
+                    ],
+                ],
+                [
+                    'heading' => 'Your Rights & Contact',
+                    'body' => [
+                        'To request account data updates or deletion inquiries under applicable data protection regulations, contact {{SUPPORT_EMAIL}}.',
+                    ],
+                ],
+            ],
+        ]);
+    }
+
+    public function terms(): Response
+    {
+        return Inertia::render('Storefront/Policy', [
+            'slug' => 'terms',
+            'title' => 'Terms & Conditions',
+            'subtitle' => 'Licence grant, digital delivery terms, and acceptable use for Oltag Digital.',
+            'sections' => [
+                [
+                    'heading' => 'Digital Product Licence',
+                    'body' => [
+                        'Each paid or free digital asset downloaded from Oltag Digital grants a non-exclusive licence for personal and commercial client projects in accordance with the item description.',
+                        'You may not redistribute, resell, or sub-licence unmodified source packs or asset archives as standalone stock marketplaces.',
+                    ],
+                ],
+                [
+                    'heading' => 'Payments & Refunds',
+                    'body' => [
+                        'All prices are settled in INR via verified Razorpay checkout. Because digital files are delivered instantaneously, refunds are evaluated on a case-by-case basis if a file is corrupted or materially defective.',
+                    ],
+                ],
+                [
+                    'heading' => 'Copyright & Intellectual Property',
+                    'body' => [
+                        'All original assets, branding, documentation, and site content remain the intellectual property of Oltag Digital. Report any suspected infringement to {{SUPPORT_EMAIL}}.',
+                    ],
+                ],
+            ],
+        ]);
+    }
+
+    public function cookiePolicy(): Response
+    {
+        return Inertia::render('Storefront/Policy', [
+            'slug' => 'cookie-policy',
+            'title' => 'Cookie Policy',
+            'subtitle' => 'Overview of essential session, security, and advertising cookies used on Oltag Digital.',
+            'sections' => [
+                [
+                    'heading' => 'Essential & Security Cookies',
+                    'body' => [
+                        'Oltag Digital uses essential HTTP-only session and CSRF protection cookies to keep shopping carts, authentication sessions, two-factor verification, and download access secure.',
+                    ],
+                ],
+                [
+                    'heading' => 'Preference & Advertising Cookies',
+                    'body' => [
+                        'Optional preference cookies remember display currency selections and advertising consent choices (`oltag_ad_consent`). Advertising scripts do not access private orders, invoice PDFs, or client-side PDF tool documents.',
+                    ],
+                ],
+                [
+                    'heading' => 'Managing Cookies',
+                    'body' => [
+                        'You can clear or block cookies through your browser settings at any time. Contact {{SUPPORT_EMAIL}} for additional privacy questions.',
+                    ],
+                ],
+            ],
+        ]);
+    }
+
     public function submitSupportQuery(
         Request $request,
         \App\Services\TurnstileService $turnstile,

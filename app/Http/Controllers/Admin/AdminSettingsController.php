@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SiteSetting;
+use App\Services\AdSenseService;
 use App\Services\GoogleDriveService;
 use App\Services\TwoFactorAuthService;
 use Illuminate\Http\RedirectResponse;
@@ -13,7 +14,7 @@ use Inertia\Response;
 
 class AdminSettingsController extends Controller
 {
-    public function index(Request $request, GoogleDriveService $drive, TwoFactorAuthService $twoFactor): Response
+    public function index(Request $request, GoogleDriveService $drive, TwoFactorAuthService $twoFactor, AdSenseService $adSense): Response
     {
         $user = $request->user();
         $twoFactorEnabled = $user->hasTwoFactorEnabled();
@@ -21,6 +22,7 @@ class AdminSettingsController extends Controller
 
         return Inertia::render('Admin/Settings/Index', [
             'settings' => SiteSetting::getSupportSettings(),
+            'adsense' => $adSense->getSettings(),
             'googleDrive' => [
                 'configured' => $drive->isOAuthConfigured(),
                 'connected' => $drive->isConnected(),
@@ -55,5 +57,29 @@ class AdminSettingsController extends Controller
         }
 
         return back()->with('success', 'Support and storefront settings updated.');
+    }
+
+    public function updateAdSense(Request $request, AdSenseService $adSense): RedirectResponse
+    {
+        $validated = $request->validate([
+            'publisher_id' => ['required', 'string', 'regex:/^ca-pub-\d{16}$/'],
+            'verification_enabled' => ['boolean'],
+            'global_enabled' => ['boolean'],
+            'main_enabled' => ['boolean'],
+            'pdf_enabled' => ['boolean'],
+            'auto_ads_enabled' => ['boolean'],
+            'desktop_enabled' => ['boolean'],
+            'mobile_enabled' => ['boolean'],
+            'emergency_disable' => ['boolean'],
+            'consent_required' => ['boolean'],
+            'allowed_pages' => ['nullable', 'array'],
+            'allowed_pages.*' => ['string', 'in:'.implode(',', AdSenseService::AVAILABLE_MAIN_PAGES)],
+            'slot_ids' => ['nullable', 'array'],
+            'slot_ids.*' => ['nullable', 'string', 'regex:/^\d{6,15}$/'],
+        ]);
+
+        $adSense->updateSettings($validated);
+
+        return back()->with('success', 'Google AdSense settings updated.');
     }
 }

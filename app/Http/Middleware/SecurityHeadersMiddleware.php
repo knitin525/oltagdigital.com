@@ -18,14 +18,27 @@ class SecurityHeadersMiddleware
         $response = $next($request);
 
         $isLocal = app()->environment('local');
+        $adSenseActive = app(\App\Services\AdSenseService::class)->shouldLoadVerificationScript($request);
+
+        $adSenseScriptHosts = $adSenseActive
+            ? ' https://pagead2.googlesyndication.com https://partner.googleadservices.com https://adservice.google.com https://tpc.googlesyndication.com https://fundingchoicesmessages.google.com https://ep2.adtrafficquality.google'
+            : '';
+
+        $adSenseConnectHosts = $adSenseActive
+            ? ' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://csi.gstatic.com https://fundingchoicesmessages.google.com'
+            : '';
+
+        $adSenseFrameHosts = $adSenseActive
+            ? ' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com https://fundingchoicesmessages.google.com https://ep2.adtrafficquality.google'
+            : '';
 
         $scriptSrc = $isLocal
-            ? "'self' 'unsafe-inline' 'wasm-unsafe-eval' http://127.0.0.1:5173 http://localhost:5173 https://checkout.razorpay.com https://challenges.cloudflare.com"
-            : "'self' 'wasm-unsafe-eval' https://checkout.razorpay.com https://challenges.cloudflare.com";
+            ? "'self' 'unsafe-inline' 'wasm-unsafe-eval' http://127.0.0.1:5173 http://localhost:5173 https://checkout.razorpay.com https://challenges.cloudflare.com{$adSenseScriptHosts}"
+            : "'self' 'wasm-unsafe-eval' https://checkout.razorpay.com https://challenges.cloudflare.com{$adSenseScriptHosts}";
 
         $connectSrc = $isLocal
-            ? "'self' ws://127.0.0.1:5173 ws://localhost:5173 http://127.0.0.1:5173 http://localhost:5173 https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com"
-            : "'self' https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com";
+            ? "'self' ws://127.0.0.1:5173 ws://localhost:5173 http://127.0.0.1:5173 http://localhost:5173 https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com{$adSenseConnectHosts}"
+            : "'self' https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com{$adSenseConnectHosts}";
 
         $cspDirectives = [
             "default-src 'self'",
@@ -39,7 +52,7 @@ class SecurityHeadersMiddleware
             "img-src 'self' data: blob: https:",
             "media-src 'self' blob: https:",
             "connect-src {$connectSrc}",
-            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com",
+            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com{$adSenseFrameHosts}",
             "worker-src 'self' blob:",
         ];
 

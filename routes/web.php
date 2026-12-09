@@ -22,6 +22,18 @@ use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WishlistController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/ads.txt', function () {
+    $path = public_path('ads.txt');
+    $content = is_file($path)
+        ? (string) file_get_contents($path)
+        : \App\Services\AdSenseService::ADS_TXT_ENTRY."\n";
+
+    return response($content, 200, [
+        'Content-Type' => 'text/plain; charset=UTF-8',
+        'X-Robots-Tag' => 'all',
+    ]);
+})->name('ads.txt');
+
 // Storefront
 Route::get('/', [StorefrontController::class, 'home'])->name('home');
 Route::get('/explore', [StorefrontController::class, 'explore'])->name('explore');
@@ -30,6 +42,10 @@ Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles'
 Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
 Route::get('/products/{slug}', [StorefrontController::class, 'productShow'])->name('products.show');
 Route::get('/support', [StorefrontController::class, 'support'])->name('support');
+Route::get('/about', [StorefrontController::class, 'about'])->name('about');
+Route::get('/privacy-policy', [StorefrontController::class, 'privacyPolicy'])->name('privacy-policy');
+Route::get('/terms', [StorefrontController::class, 'terms'])->name('terms');
+Route::get('/cookie-policy', [StorefrontController::class, 'cookiePolicy'])->name('cookie-policy');
 Route::post('/support', [StorefrontController::class, 'submitSupportQuery'])
     ->middleware('throttle:10,1')
     ->name('support.submit');
@@ -131,6 +147,7 @@ Route::middleware(['auth', 'admin', 'throttle:admin'])->prefix('admin')->name('a
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
+    Route::post('/settings/adsense', [AdminSettingsController::class, 'updateAdSense'])->name('settings.adsense.update');
     Route::post('/settings/two-factor/enable', [AdminTwoFactorController::class, 'enable'])->name('two-factor.enable');
     Route::post('/settings/two-factor/confirm', [AdminTwoFactorController::class, 'confirm'])->name('two-factor.confirm');
     Route::post('/settings/two-factor/recovery-codes', [AdminTwoFactorController::class, 'regenerateRecoveryCodes'])->name('two-factor.recovery-codes');

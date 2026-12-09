@@ -20,6 +20,14 @@
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx'])
         @inertiaHead
+        @php
+            $adSenseService = app(\App\Services\AdSenseService::class);
+            $adSenseSettings = $adSenseService->getSettings();
+        @endphp
+        @if ($adSenseService->shouldLoadVerificationScript(request()))
+            <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ e($adSenseSettings['publisher_id']) }}"
+                 crossorigin="anonymous"></script>
+        @endif
     </head>
     <body class="bg-white text-zinc-900 antialiased selection:bg-emerald-500/20 selection:text-emerald-900">
         @inertia
