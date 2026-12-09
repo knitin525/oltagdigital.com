@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { Eye, FileArchive, HardDrive, Trash2, UploadCloud } from 'lucide-react';
+import { Eye, FileArchive, FolderPlus, HardDrive, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatBytes } from '@/lib/format';
 
@@ -48,19 +48,31 @@ interface DriveFileItem {
     folderName?: string | null;
 }
 
+interface DriveFolderItem {
+    id: string;
+    name: string;
+}
+
 export default function ProductForm({
     product,
     categories,
     googleDriveConnected = false,
     googleDriveCanUpload = false,
+    googleDriveFolders = [],
 }: {
     product: ExistingProduct | null;
     categories: { id: number; name: string }[];
     googleDriveConnected?: boolean;
     googleDriveCanUpload?: boolean;
+    googleDriveFolders?: DriveFolderItem[];
 }) {
     const isEdit = Boolean(product);
     const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
+    const [driveFolders, setDriveFolders] = useState<DriveFolderItem[]>(googleDriveFolders);
+    const [newFolderName, setNewFolderName] = useState('');
+    const [creatingFolder, setCreatingFolder] = useState(false);
+    const [loadingFolders, setLoadingFolders] = useState(false);
+    const [folderMessage, setFolderMessage] = useState<string | null>(null);
     const [loadingDrive, setLoadingDrive] = useState(false);
     const [driveError, setDriveError] = useState<string | null>(null);
 
@@ -91,6 +103,7 @@ export default function ProductForm({
         preview_files: File[];
         download_files: File[];
         upload_to_google_drive: boolean;
+        google_drive_folder_id: string;
         google_drive_file_input: string;
         google_drive_file_name: string;
     }>({
@@ -120,9 +133,67 @@ export default function ProductForm({
         preview_files: [],
         download_files: [],
         upload_to_google_drive: googleDriveConnected,
+        google_drive_folder_id: '',
         google_drive_file_input: '',
         google_drive_file_name: '',
     });
+
+    const loadDriveFolders = async () => {
+        setLoadingFolders(true);
+        setFolderMessage(null);
+        try {
+            const res = await fetch('/admin/google-drive/folders', {
+                headers: { Accept: 'application/json' },
+            });
+            const json = await res.json();
+            if (res.ok) {
+                setDriveFolders(json.folders || []);
+            } else {
+                setFolderMessage(json.message || 'Could not load Drive folders.');
+            }
+        } catch {
+            setFolderMessage('Could not reach Google Drive.');
+        } finally {
+            setLoadingFolders(false);
+        }
+    };
+
+    const createDriveFolder = async () => {
+        const trimmed = newFolderName.trim();
+        if (!trimmed) {
+            return;
+        }
+        setCreatingFolder(true);
+        setFolderMessage(null);
+        try {
+            const csrfToken =
+                (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
+            const res = await fetch('/admin/google-drive/folders', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+                body: JSON.stringify({ name: trimmed }),
+            });
+            const json = await res.json();
+            if (!res.ok) {
+                setFolderMessage(json.message || 'Unable to create Google Drive folder.');
+            } else {
+                setDriveFolders(json.folders || []);
+                if (json.folder?.id) {
+                    setData('google_drive_folder_id', json.folder.id);
+                }
+                setNewFolderName('');
+                setFolderMessage(`Folder "${json.folder?.name || trimmed}" ready & selected.`);
+            }
+        } catch {
+            setFolderMessage('Could not create folder on Google Drive.');
+        } finally {
+            setCreatingFolder(false);
+        }
+    };
 
     const loadDriveFiles = async () => {
         setLoadingDrive(true);
@@ -463,8 +534,8 @@ export default function ProductForm({
                                     className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#28A745] file:text-white"
                                 />
                                 {googleDriveConnected && (
-                                    <div className="space-y-1.5">
-                                        <label className="inline-flex items-center gap-2 text-xs text-zinc-700">
+                                    <div className="space-y-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 p-3.5">
+                                        <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-800">
                                             <input
                                                 type="checkbox"
                                                 checked={data.upload_to_google_drive}
@@ -474,20 +545,100 @@ export default function ProductForm({
                                                 className="rounded border-zinc-300"
                                             />
                                             <span>
-                                                Auto-upload selected files into matching Google Drive subfolder (Music, Video, Design Templates, Vector Graphics, E-Books)
+                                                Auto-upload selected files to Google Drive (`oltag assets`)
                                             </span>
                                         </label>
-                                        {data.upload_to_google_drive && !googleDriveCanUpload && (
-                                            <p className="text-[11px] text-amber-700">
-                                                If upload fails due to read-only access,{' '}
-                                                <Link
-                                                    href="/admin/settings"
-                                                    className="font-semibold underline"
-                                                >
-                                                    reconnect Google Drive in Settings
-                                                </Link>{' '}
-                                                once to enable Drive uploads.
-                                            </p>
+
+                                        {data.upload_to_google_drive && (
+                                            <div className="space-y-2.5 pt-1">
+                                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                                    <div className="sm:col-span-6">
+                                                        <label className="block text-[11px] font-medium text-zinc-700 mb-1">
+                                                            Target Google Drive Folder
+                                                        </label>
+                                                        <div className="flex items-center gap-1.5">
+                                                            <select
+                                                                value={data.google_drive_folder_id}
+                                                                onChange={(e) =>
+                                                                    setData('google_drive_folder_id', e.target.value)
+                                                                }
+                                                                className="w-full rounded-lg bg-white border border-zinc-300 px-2.5 py-2 text-xs text-zinc-900"
+                                                            >
+                                                                <option value="">
+                                                                    Auto-select by file type / category (Music, Video, etc.)
+                                                                </option>
+                                                                {driveFolders.map((folder) => (
+                                                                    <option key={folder.id} value={folder.id}>
+                                                                        {folder.name}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                            <button
+                                                                type="button"
+                                                                onClick={loadDriveFolders}
+                                                                disabled={loadingFolders}
+                                                                title="Refresh Drive folders"
+                                                                className="p-2 rounded-lg bg-white border border-zinc-300 hover:border-[#28A745] text-zinc-700 shrink-0"
+                                                            >
+                                                                <RefreshCw
+                                                                    className={`w-3.5 h-3.5 ${
+                                                                        loadingFolders ? 'animate-spin' : ''
+                                                                    }`}
+                                                                />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="sm:col-span-6">
+                                                        <label className="block text-[11px] font-medium text-zinc-700 mb-1">
+                                                            Or Create New Folder in Drive
+                                                        </label>
+                                                        <div className="flex items-center gap-1.5">
+                                                            <input
+                                                                type="text"
+                                                                value={newFolderName}
+                                                                onChange={(e) => setNewFolderName(e.target.value)}
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === 'Enter') {
+                                                                        e.preventDefault();
+                                                                        createDriveFolder();
+                                                                    }
+                                                                }}
+                                                                placeholder="e.g. 3D Models, LUTs, Reels"
+                                                                className="w-full rounded-lg bg-white border border-zinc-300 px-2.5 py-2 text-xs text-zinc-900"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={createDriveFolder}
+                                                                disabled={creatingFolder || !newFolderName.trim()}
+                                                                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#28A745] hover:bg-[#218838] disabled:opacity-50 text-xs font-semibold text-white shrink-0"
+                                                            >
+                                                                <FolderPlus className="w-3.5 h-3.5" />
+                                                                {creatingFolder ? 'Creating...' : 'Create'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {folderMessage && (
+                                                    <p className="text-[11px] font-medium text-[#218838]">
+                                                        {folderMessage}
+                                                    </p>
+                                                )}
+
+                                                {!googleDriveCanUpload && (
+                                                    <p className="text-[11px] text-amber-700">
+                                                        If upload fails due to read-only access,{' '}
+                                                        <Link
+                                                            href="/admin/settings"
+                                                            className="font-semibold underline"
+                                                        >
+                                                            reconnect Google Drive in Settings
+                                                        </Link>{' '}
+                                                        once to enable Drive uploads.
+                                                    </p>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
                                 )}

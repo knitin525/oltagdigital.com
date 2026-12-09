@@ -143,6 +143,35 @@ class GoogleDriveService
         return $newToken;
     }
 
+    /**
+     * List subfolders inside the configured Google Drive root folder.
+     *
+     * @return array<int, array{id: string, name: string, webViewLink?: string}>
+     */
+    public function listFolders(): array
+    {
+        $token = $this->getValidAccessToken();
+        $folderId = trim((string) config('services.google_drive.folder_id', ''));
+
+        $qParts = ['trashed = false', "mimeType = 'application/vnd.google-apps.folder'"];
+        if ($folderId !== '') {
+            $qParts[] = "'{$folderId}' in parents";
+        }
+
+        $response = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => implode(' and ', $qParts),
+            'pageSize' => 100,
+            'fields' => 'files(id,name,webViewLink)',
+            'orderBy' => 'name',
+        ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException('Unable to list Google Drive folders: '.$response->body());
+        }
+
+        return $response->json('files', []);
+    }
+
     public function listFiles(?string $query = null): array
     {
         $token = $this->getValidAccessToken();
@@ -152,20 +181,16 @@ class GoogleDriveService
         $folderNameById = [];
 
         if ($folderId !== '') {
-            $subfoldersResponse = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
-                'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and '{$folderId}' in parents",
-                'pageSize' => 50,
-                'fields' => 'files(id,name)',
-            ]);
-
             $parentIds = [$folderId];
-            if ($subfoldersResponse->successful()) {
-                foreach ($subfoldersResponse->json('files', []) as $folder) {
+            try {
+                foreach ($this->listFolders() as $folder) {
                     if (! empty($folder['id'])) {
                         $parentIds[] = $folder['id'];
                         $folderNameById[$folder['id']] = (string) ($folder['name'] ?? '');
                     }
                 }
+            } catch (\Throwable) {
+                // Fallback to listing only root folder if subfolder lookup fails
             }
 
             $parentClauses = array_map(

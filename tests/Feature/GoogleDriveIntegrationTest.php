@@ -225,4 +225,87 @@ class GoogleDriveIntegrationTest extends TestCase
         $videoRecord = ProductFile::query()->where('product_id', $videoProduct->id)->firstOrFail();
         $this->assertEquals('1UploadedVideo888', $videoRecord->external_file_id);
     }
+
+    public function test_admin_can_create_drive_folder_and_upload_into_explicitly_selected_folder(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'Design & PSD Templates', 'slug' => 'design-templates']);
+
+        config(['services.google_drive.folder_id' => 'folder_OltagAssets123']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
+        SiteSetting::setValue('google_drive_scopes', 'https://www.googleapis.com/auth/drive');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_starts_with($url, 'https://www.googleapis.com/drive/v3/files') && $request->method() === 'GET') {
+                $q = (string) ($request['q'] ?? '');
+                if (str_contains($q, "name = '3D Models'")) {
+                    return Http::response(['files' => []], 200);
+                }
+
+                return Http::response([
+                    'files' => [
+                        ['id' => 'folder_3DModels777', 'name' => '3D Models'],
+                        ['id' => 'folder_Music111', 'name' => 'Music'],
+                    ],
+                ], 200);
+            }
+
+            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+                return Http::response(['id' => 'folder_3DModels777', 'name' => '3D Models'], 200);
+            }
+
+            if (str_starts_with($url, 'https://www.googleapis.com/upload/drive/v3/files')) {
+                return Http::response([
+                    'id' => '1CustomFolderFile555',
+                    'name' => 'chair-model.glb',
+                    'mimeType' => 'model/gltf-binary',
+                    'size' => '16',
+                    'webViewLink' => 'https://drive.google.com/file/d/1CustomFolderFile555/view',
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $createRes = $this->actingAs($admin)->postJson('/admin/google-drive/folders', [
+            'name' => '3D Models',
+        ]);
+
+        $createRes->assertCreated();
+        $createRes->assertJsonPath('folder.id', 'folder_3DModels777');
+        $createRes->assertJsonPath('folder.name', '3D Models');
+        $createRes->assertJsonCount(2, 'folders');
+
+        $modelFile = UploadedFile::fake()->createWithContent('chair-model.glb', 'GLB_MODEL_BINARY');
+
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => '3D Chair Asset',
+            'slug' => '3d-chair-asset',
+            'category_id' => $category->id,
+            'short_description' => '3D asset in custom folder',
+            'full_description' => 'Uploaded to selected Drive folder.',
+            'product_type' => 'design_template',
+            'file_format' => 'GLB',
+            'price_inr' => '999',
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'status' => 'published',
+            'upload_to_google_drive' => true,
+            'google_drive_folder_id' => 'folder_3DModels777',
+            'download_files' => [$modelFile],
+        ])->assertRedirect();
+
+        Http::assertSent(function ($request) {
+            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
+                && str_contains($request->body(), 'folder_3DModels777')
+                && str_contains($request->body(), 'GLB_MODEL_BINARY');
+        });
+
+        $product = Product::query()->where('slug', '3d-chair-asset')->firstOrFail();
+        $record = ProductFile::query()->where('product_id', $product->id)->firstOrFail();
+        $this->assertEquals('1CustomFolderFile555', $record->external_file_id);
+    }
 }

@@ -92,6 +92,7 @@ class AdminProductController extends Controller
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
+            'googleDriveFolders' => $this->safeDriveFolders($drive),
         ]);
     }
 
@@ -215,6 +216,7 @@ class AdminProductController extends Controller
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
+            'googleDriveFolders' => $this->safeDriveFolders($drive),
         ]);
     }
 
@@ -432,6 +434,7 @@ class AdminProductController extends Controller
             'preview_files.*' => ['nullable', 'file', 'max:102400'],
             'download_files.*' => ['nullable', 'file', 'max:512000'],
             'upload_to_google_drive' => ['boolean'],
+            'google_drive_folder_id' => ['nullable', 'string', 'max:120'],
             'google_drive_file_input' => ['nullable', 'string', 'max:500'],
             'google_drive_file_name' => ['nullable', 'string', 'max:255'],
         ]);
@@ -511,6 +514,7 @@ class AdminProductController extends Controller
             $uploadToDrive = $request->has('upload_to_google_drive')
                 ? $request->boolean('upload_to_google_drive')
                 : $drive->isConnected();
+            $selectedFolderId = trim((string) $request->input('google_drive_folder_id', ''));
 
             foreach ($request->file('download_files') as $file) {
                 if (! $file) {
@@ -519,8 +523,11 @@ class AdminProductController extends Controller
 
                 if ($uploadToDrive && $drive->isConnected()) {
                     try {
-                        $subfolderName = GoogleDriveService::resolveSubfolderName($product, $file);
-                        $targetFolderId = $drive->findOrCreateSubfolder($subfolderName);
+                        $targetFolderId = $selectedFolderId !== ''
+                            ? $selectedFolderId
+                            : $drive->findOrCreateSubfolder(
+                                GoogleDriveService::resolveSubfolderName($product, $file)
+                            );
                         $uploaded = $drive->uploadFile($file, $targetFolderId);
                     } catch (\Throwable $e) {
                         throw ValidationException::withMessages([
@@ -598,6 +605,22 @@ class AdminProductController extends Controller
                 'is_active' => true,
                 'sort_order' => $nextOrder++,
             ]);
+        }
+    }
+
+    /**
+     * @return array<int, array{id: string, name: string, webViewLink?: string}>
+     */
+    private function safeDriveFolders(GoogleDriveService $drive): array
+    {
+        if (! $drive->isConnected()) {
+            return [];
+        }
+
+        try {
+            return $drive->listFolders();
+        } catch (\Throwable) {
+            return [];
         }
     }
 }

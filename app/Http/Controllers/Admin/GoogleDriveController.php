@@ -71,4 +71,45 @@ class GoogleDriveController extends Controller
             return response()->json(['message' => $e->getMessage(), 'files' => []], 500);
         }
     }
+
+    public function listFolders(GoogleDriveService $drive): JsonResponse
+    {
+        if (! $drive->isConnected()) {
+            return response()->json(['message' => 'Google Drive is not connected.', 'folders' => []], 422);
+        }
+
+        try {
+            return response()->json(['folders' => $drive->listFolders()]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage(), 'folders' => []], 500);
+        }
+    }
+
+    public function createFolder(Request $request, GoogleDriveService $drive): JsonResponse
+    {
+        if (! $drive->isConnected()) {
+            return response()->json(['message' => 'Google Drive is not connected.'], 422);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:1', 'max:100'],
+        ]);
+
+        $name = trim($validated['name']);
+
+        try {
+            $folderId = $drive->findOrCreateSubfolder($name);
+            $folders = $drive->listFolders();
+
+            return response()->json([
+                'folder' => [
+                    'id' => $folderId,
+                    'name' => $name,
+                ],
+                'folders' => $folders,
+            ], 201);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+    }
 }
