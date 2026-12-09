@@ -284,6 +284,19 @@ class StorefrontController extends Controller
         return Inertia::render('Storefront/Support');
     }
 
+    public function adsTxt(): \Illuminate\Http\Response
+    {
+        $path = public_path('ads.txt');
+        $content = is_file($path)
+            ? (string) file_get_contents($path)
+            : \App\Services\AdSenseService::ADS_TXT_ENTRY."\n";
+
+        return response($content, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'X-Robots-Tag' => 'all',
+        ]);
+    }
+
     public function about(): Response
     {
         return Inertia::render('Storefront/Policy', [

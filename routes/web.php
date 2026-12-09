@@ -22,17 +22,7 @@ use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WishlistController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/ads.txt', function () {
-    $path = public_path('ads.txt');
-    $content = is_file($path)
-        ? (string) file_get_contents($path)
-        : \App\Services\AdSenseService::ADS_TXT_ENTRY."\n";
-
-    return response($content, 200, [
-        'Content-Type' => 'text/plain; charset=UTF-8',
-        'X-Robots-Tag' => 'all',
-    ]);
-})->name('ads.txt');
+Route::get('/ads.txt', [StorefrontController::class, 'adsTxt'])->name('ads.txt');
 
 // Storefront
 Route::get('/', [StorefrontController::class, 'home'])->name('home');
