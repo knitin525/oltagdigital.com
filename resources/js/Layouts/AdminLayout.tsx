@@ -95,6 +95,13 @@ export default function AdminLayout({ children, title }: Props) {
 
             <div className="p-3 border-t border-zinc-200 space-y-2">
                 <Link
+                    href="/dashboard"
+                    className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-[#28A745]"
+                >
+                    <span>User Panel</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+                <Link
                     href="/"
                     className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"
                 >

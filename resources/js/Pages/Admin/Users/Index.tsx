@@ -199,12 +199,23 @@ export default function AdminUsersIndex({
                                         )}
                                     </td>
                                     <td className="px-4 py-3 text-right">
-                                        <Link
-                                            href={`/admin/users/${u.id}`}
-                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#28A745] text-xs font-semibold"
-                                        >
-                                            Track <ArrowUpRight className="w-3.5 h-3.5" />
-                                        </Link>
+                                        <div className="inline-flex items-center gap-2">
+                                            {u.role !== 'admin' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => router.post(`/admin/users/${u.id}/impersonate`)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold cursor-pointer"
+                                                >
+                                                    User Panel
+                                                </button>
+                                            )}
+                                            <Link
+                                                href={`/admin/users/${u.id}`}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#28A745] text-xs font-semibold"
+                                            >
+                                                Track <ArrowUpRight className="w-3.5 h-3.5" />
+                                            </Link>
+                                        </div>
                                     </td>
                                 </tr>
                             ))}

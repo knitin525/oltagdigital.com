@@ -65,6 +65,7 @@ export interface SharedProps {
     auth: {
         user: User | null;
     };
+    impersonating?: boolean;
     cartCount: number;
     wishlistProductIds: number[];
     support: {

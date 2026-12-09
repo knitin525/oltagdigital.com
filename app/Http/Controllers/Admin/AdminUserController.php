@@ -7,7 +7,9 @@ use App\Models\DownloadLog;
 use App\Models\Order;
 use App\Models\SupportQuery;
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -168,5 +170,48 @@ class AdminUserController extends Controller
             'downloadLogs' => $downloadLogs,
             'supportQueries' => $supportQueries,
         ]);
+    }
+
+    public function impersonate(Request $request, User $user): RedirectResponse
+    {
+        $admin = $request->user();
+        if (! $admin || ! $admin->isAdmin()) {
+            abort(403);
+        }
+
+        if ($user->isAdmin()) {
+            return back()->with('error', 'You can only open a customer user panel from here.');
+        }
+
+        $request->session()->put('impersonator_admin_id', $admin->id);
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect('/dashboard')->with('info', "Signed into {$user->name}'s User Panel as Admin.");
+    }
+
+    public function stopImpersonating(Request $request): RedirectResponse
+    {
+        $adminId = $request->session()->pull('impersonator_admin_id');
+        if (! $adminId) {
+            return redirect('/dashboard');
+        }
+
+        $impersonatedUserId = $request->user()?->id;
+        $admin = User::query()->whereKey($adminId)->where('role', 'admin')->first();
+
+        if (! $admin) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect('/admin/login');
+        }
+
+        Auth::login($admin);
+        $request->session()->regenerate();
+
+        return redirect($impersonatedUserId ? "/admin/users/{$impersonatedUserId}" : '/admin/users')
+            ->with('success', 'Returned to Admin Panel.');
     }
 }

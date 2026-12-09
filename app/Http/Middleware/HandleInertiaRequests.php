@@ -59,6 +59,7 @@ class HandleInertiaRequests extends Middleware
                     'phone' => $user->phone,
                 ] : null,
             ],
+            'impersonating' => $request->hasSession() && $request->session()->has('impersonator_admin_id'),
             'cartCount' => $cartCount,
             'wishlistProductIds' => $wishlistProductIds,
             'support' => $support,

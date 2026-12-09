@@ -21,6 +21,53 @@ class AuthController extends Controller
         ]);
     }
 
+    public function showAdminLogin(): Response
+    {
+        return Inertia::render('Auth/AdminLogin');
+    }
+
+    public function adminLogin(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $email = strtolower(trim($credentials['email']));
+        $remember = $request->boolean('remember');
+        $user = User::query()->where('email', $email)->first();
+
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return back()->withErrors([
+                'email' => 'These credentials do not match our records.',
+            ])->onlyInput('email');
+        }
+
+        if (! $user->isAdmin()) {
+            return back()->withErrors([
+                'email' => 'Access denied: Customer accounts do not have Admin login permission. Please sign in at the User Panel instead.',
+            ])->onlyInput('email');
+        }
+
+        if ($user->hasTwoFactorEnabled()) {
+            $request->session()->put('two_factor', [
+                'login_id' => $user->id,
+                'remember' => $remember,
+                'redirect' => '/admin',
+                'old_session_id' => $request->session()->getId(),
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ]);
+            $request->session()->regenerate();
+
+            return redirect('/two-factor-challenge');
+        }
+
+        Auth::login($user, $remember);
+        $request->session()->regenerate();
+
+        return redirect('/admin');
+    }
+
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
@@ -31,6 +78,7 @@ class AuthController extends Controller
         $oldSessionId = $request->session()->getId();
         $email = strtolower(trim($credentials['email']));
         $remember = $request->boolean('remember');
+        $redirect = $request->input('redirect');
 
         $user = User::query()->where('email', $email)->first();
 
@@ -40,11 +88,17 @@ class AuthController extends Controller
             ])->onlyInput('email');
         }
 
+        if (is_string($redirect) && str_starts_with($redirect, '/admin') && ! $user->isAdmin()) {
+            return back()->withErrors([
+                'email' => 'Access denied: Customer accounts do not have Admin login permission.',
+            ])->onlyInput('email');
+        }
+
         if ($user->isAdmin() && $user->hasTwoFactorEnabled()) {
             $request->session()->put('two_factor', [
                 'login_id' => $user->id,
                 'remember' => $remember,
-                'redirect' => $request->input('redirect'),
+                'redirect' => $redirect,
                 'old_session_id' => $oldSessionId,
                 'expires_at' => now()->addMinutes(10)->timestamp,
             ]);
@@ -57,7 +111,6 @@ class AuthController extends Controller
         $request->session()->regenerate();
         $this->mergeGuestCart($oldSessionId, $user);
 
-        $redirect = $request->input('redirect');
         if ($redirect && str_starts_with($redirect, '/')) {
             return redirect($redirect);
         }

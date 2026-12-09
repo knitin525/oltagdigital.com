@@ -1,5 +1,5 @@
 import React from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Download, IndianRupee, MessageSquare, Package, Receipt } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatDate, formatInr } from '@/lib/format';
@@ -68,13 +68,22 @@ export default function AdminUserShow({
             <Head title={`User: ${profile.name}`} />
 
             <div className="space-y-6">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                     <Link
                         href="/admin/users"
                         className="inline-flex items-center gap-1.5 text-sm text-zinc-600 hover:text-zinc-900"
                     >
                         <ArrowLeft className="w-4 h-4" /> Back to All Users
                     </Link>
+                    {profile.role !== 'admin' && (
+                        <button
+                            type="button"
+                            onClick={() => router.post(`/admin/users/${profile.id}/impersonate`)}
+                            className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white cursor-pointer"
+                        >
+                            Open {profile.name}’s User Panel
+                        </button>
+                    )}
                 </div>
 
                 <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">

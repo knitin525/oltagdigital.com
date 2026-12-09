@@ -25,7 +25,7 @@ interface Props {
 }
 
 export default function StorefrontLayout({ children, initialSearch = '' }: Props) {
-    const { auth, cartCount, wishlistProductIds, support, flash } =
+    const { auth, impersonating, cartCount, wishlistProductIds, support, flash } =
         usePage<SharedProps>().props;
     const { currency, changeCurrency } = useCurrency();
     const [search, setSearch] = useState(initialSearch);
@@ -63,6 +63,22 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
 
     return (
         <div className="min-h-screen flex flex-col bg-white text-zinc-900">
+            {impersonating && auth.user && (
+                <div className="bg-amber-950 text-amber-50 text-xs py-2 px-4 border-b border-amber-800">
+                    <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                            Admin Mode: Viewing User Panel as <strong>{auth.user.name}</strong> ({auth.user.email})
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => router.post('/impersonation/stop')}
+                            className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold cursor-pointer"
+                        >
+                            Return to Admin Panel
+                        </button>
+                    </div>
+                </div>
+            )}
             {/* Top Small Utility & Announcement Bar with Custom Country/Currency Popover */}
             <div className="bg-[#28A745] text-white text-xs sm:text-sm py-1.5 px-4 relative z-[60]">
                 <div className="max-w-7xl mx-auto relative flex items-center justify-between sm:justify-center gap-3">

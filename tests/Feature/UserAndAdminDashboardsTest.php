@@ -12,6 +12,7 @@ use App\Models\ProductFile;
 use App\Models\SupportQuery;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -185,5 +186,61 @@ class UserAndAdminDashboardsTest extends TestCase
                 ->where('paymentSummary.paid_total_paise', 79900)
                 ->where('paymentSummary.total_units_sold', 1)
             );
+    }
+
+    public function test_customers_cannot_use_admin_login_while_admin_can_access_and_open_user_panel(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'email' => 'boss@oltagdigital.test',
+            'password' => Hash::make('AdminPass123!'),
+        ]);
+        $customer = User::factory()->create([
+            'role' => 'customer',
+            'email' => 'buyer@oltagdigital.test',
+            'password' => Hash::make('UserPass123!'),
+        ]);
+
+        // Customer is rejected at /admin/login
+        $this->get('/admin/login')->assertOk();
+        $this->post('/admin/login', [
+            'email' => 'buyer@oltagdigital.test',
+            'password' => 'UserPass123!',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // Customer is rejected at /login when targeting /admin
+        $this->post('/login', [
+            'email' => 'buyer@oltagdigital.test',
+            'password' => 'UserPass123!',
+            'redirect' => '/admin',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // Customer cannot impersonate anyone
+        $this->actingAs($customer)
+            ->post("/admin/users/{$customer->id}/impersonate")
+            ->assertForbidden();
+
+        // Admin signs in via /admin/login -> /admin
+        $this->actingAs($customer)->post('/logout');
+        $this->post('/admin/login', [
+            'email' => 'boss@oltagdigital.test',
+            'password' => 'AdminPass123!',
+        ])->assertRedirect('/admin');
+        $this->assertAuthenticatedAs($admin);
+
+        // Admin can open the User Panel directly
+        $this->get('/dashboard')->assertOk();
+
+        // Admin can open a customer's User Panel and return to Admin
+        $this->post("/admin/users/{$customer->id}/impersonate")
+            ->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($customer);
+        $this->get('/admin')->assertForbidden();
+
+        $this->post('/impersonation/stop')
+            ->assertRedirect("/admin/users/{$customer->id}");
+        $this->assertAuthenticatedAs($admin);
     }
 }

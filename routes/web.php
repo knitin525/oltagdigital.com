@@ -37,6 +37,8 @@ Route::post('/support', [StorefrontController::class, 'submitSupportQuery'])
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
+    Route::get('/admin/login', [AuthController::class, 'showAdminLogin'])->name('admin.login');
+    Route::post('/admin/login', [AuthController::class, 'adminLogin'])->name('admin.login.post');
     Route::get('/two-factor-challenge', [AuthController::class, 'showTwoFactorChallenge'])->name('two-factor.login');
     Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactorChallenge'])
         ->middleware('throttle:10,1')
@@ -70,6 +72,7 @@ Route::middleware('auth')->group(function () {
     Route::redirect('/user', '/dashboard')->name('customer.user-alias');
     Route::redirect('/user/dashboard', '/dashboard')->name('customer.user-dashboard-alias');
     Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
+    Route::post('/impersonation/stop', [AdminUserController::class, 'stopImpersonating'])->name('impersonation.stop');
     Route::get('/orders/{order:order_number}/receipt', [CustomerDashboardController::class, 'receipt'])->name('orders.receipt');
     Route::get('/orders/{order:order_number}/invoice.pdf', [CustomerDashboardController::class, 'invoicePdf'])->name('orders.invoice-pdf');
 
@@ -119,6 +122,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
     Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
+    Route::post('/users/{user}/impersonate', [AdminUserController::class, 'impersonate'])->name('users.impersonate');
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
