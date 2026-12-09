@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\SiteSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
 class GoogleDriveService
@@ -247,18 +248,27 @@ class GoogleDriveService
         return $response->json();
     }
 
-    public function downloadFileBody(string $fileId): string
+    public function openFileStream(string $fileId): StreamInterface
     {
         $token = $this->getValidAccessToken();
-        $response = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
-            'alt' => 'media',
-        ]);
+        $response = Http::withToken($token)
+            ->withOptions(['stream' => true])
+            ->connectTimeout(15)
+            ->timeout(0)
+            ->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
+                'alt' => 'media',
+            ]);
 
         if (! $response->successful()) {
             throw new RuntimeException('Unable to download file from Google Drive.');
         }
 
-        return $response->body();
+        return $response->toPsrResponse()->getBody();
+    }
+
+    public function downloadFileBody(string $fileId): string
+    {
+        return (string) $this->openFileStream($fileId);
     }
 
     /**

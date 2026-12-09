@@ -45,14 +45,34 @@ class DownloadController extends Controller
                 abort(503, 'Google Drive storage is temporarily disconnected. Please contact support.');
             }
 
-            $content = $drive->downloadFileBody($file->external_file_id);
+            $stream = $drive->openFileStream($file->external_file_id);
             $this->recordDownload($request, $product, $file, $entitlement);
 
-            return response($content, 200, [
+            $headers = [
                 'Content-Type' => $file->mime_type ?: 'application/octet-stream',
                 'Content-Disposition' => 'attachment; filename="'.addslashes($file->original_name).'"',
-                'Content-Length' => (string) strlen($content),
-            ]);
+                'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+                'X-Accel-Buffering' => 'no',
+            ];
+            if ($file->size_bytes > 0) {
+                $headers['Content-Length'] = (string) $file->size_bytes;
+            }
+
+            return response()->stream(function () use ($stream): void {
+                if (function_exists('set_time_limit') && ! app()->runningUnitTests()) {
+                    @set_time_limit(0);
+                }
+
+                while (! $stream->eof()) {
+                    echo $stream->read(65536);
+                    if (ob_get_level() > 0 && ! app()->runningUnitTests()) {
+                        @ob_flush();
+                    }
+                    flush();
+                }
+
+                $stream->close();
+            }, 200, $headers);
         }
 
         if (! Storage::disk('local')->exists($file->storage_path)) {

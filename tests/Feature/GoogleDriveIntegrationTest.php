@@ -118,7 +118,7 @@ class GoogleDriveIntegrationTest extends TestCase
         // Entitled buyer receives the Drive file stream cleanly
         $res = $this->actingAs($buyer)->get($signedUrl);
         $res->assertOk();
-        $this->assertEquals('DRIVE_ZIP_BINARY_PAYLOAD', $res->getContent());
+        $this->assertEquals('DRIVE_ZIP_BINARY_PAYLOAD', $res->streamedContent());
         $this->assertEquals(1, $product->fresh()->download_count);
     }
 

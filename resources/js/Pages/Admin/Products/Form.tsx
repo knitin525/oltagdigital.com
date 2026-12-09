@@ -545,7 +545,7 @@ export default function ProductForm({
                                                 className="rounded border-zinc-300"
                                             />
                                             <span>
-                                                Auto-upload selected files to Google Drive (`oltag assets`)
+                                                Auto-upload selected files to Google Drive (`oltag assets`) — zero Hostinger disk storage used
                                             </span>
                                         </label>
 
@@ -646,9 +646,14 @@ export default function ProductForm({
                                 {/* Attach from Google Drive */}
                                 <div className="rounded-xl bg-[#F8F9FB] border border-zinc-200 p-4 space-y-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
-                                            <HardDrive className="w-4 h-4 text-[#28A745]" />
-                                            <span>Or Attach from Google Drive</span>
+                                        <div>
+                                            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                                                <HardDrive className="w-4 h-4 text-[#28A745]" />
+                                                <span>Or Attach from Google Drive (Best for Heavy Files)</span>
+                                            </div>
+                                            <p className="text-[11px] text-zinc-500 mt-0.5">
+                                                Upload large files (100MB–2GB+) directly in Google Drive, then select or paste the Drive link here — streamed directly to buyers with zero server storage.
+                                            </p>
                                         </div>
                                         {googleDriveConnected ? (
                                             <button
