@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\DownloadLog;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\User;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -14,22 +16,33 @@ class AdminDashboardController extends Controller
     public function index(): Response
     {
         $paidSalesPaise = (int) Order::query()->where('status', 'paid')->sum('total_paise');
+        $pendingSalesPaise = (int) Order::query()->where('status', 'pending')->sum('total_paise');
         $refundsPaise = (int) Order::query()->where('status', 'refunded')->sum('total_paise');
         $netReceiptsPaise = $paidSalesPaise;
 
         $paidOrdersCount = Order::query()->where('status', 'paid')->count();
+        $pendingOrdersCount = Order::query()->where('status', 'pending')->count();
+        $failedOrdersCount = Order::query()->where('status', 'failed')->count();
         $refundedOrdersCount = Order::query()->where('status', 'refunded')->count();
         $totalDownloadsCount = DownloadLog::query()->count();
         $totalProductsCount = Product::query()->count();
         $publishedProductsCount = Product::query()->published()->count();
 
+        $totalUnitsSold = (int) OrderItem::query()
+            ->whereHas('order', fn ($q) => $q->where('status', 'paid'))
+            ->count();
+
+        $totalUsersCount = User::query()->count();
+        $customersCount = User::query()->where('role', 'customer')->count();
+        $payingCustomersCount = User::query()->whereHas('orders', fn ($q) => $q->where('status', 'paid'))->count();
+
         $topProducts = Product::query()
             ->with('category:id,name')
             ->orderByDesc('sales_count')
             ->orderByDesc('download_count')
-            ->take(5)
+            ->take(8)
             ->get()
-            ->map(fn (Product $p) => [
+            ->map(fn (Product $p): array => [
                 'id' => $p->id,
                 'title' => $p->title,
                 'slug' => $p->slug,
@@ -43,30 +56,41 @@ class AdminDashboardController extends Controller
         $recentOrders = Order::query()
             ->with('items:id,order_id,title_snapshot')
             ->latest()
-            ->take(6)
+            ->take(10)
             ->get()
-            ->map(fn (Order $o) => [
+            ->map(fn (Order $o): array => [
                 'id' => $o->id,
+                'user_id' => $o->user_id,
                 'order_number' => $o->order_number,
                 'customer_name' => $o->customer_name,
                 'customer_email' => $o->customer_email,
                 'total_paise' => $o->total_paise,
                 'status' => $o->status,
                 'payment_provider' => $o->payment_provider,
+                'razorpay_payment_id' => $o->razorpay_payment_id,
+                'paid_at' => $o->paid_at?->toIso8601String(),
                 'created_at' => $o->created_at?->toIso8601String(),
+                'invoice_pdf_url' => '/orders/'.$o->order_number.'/invoice.pdf',
                 'items_summary' => $o->items->pluck('title_snapshot')->implode(', '),
             ]);
 
         return Inertia::render('Admin/Dashboard', [
             'metrics' => [
                 'paid_sales_paise' => $paidSalesPaise,
+                'pending_sales_paise' => $pendingSalesPaise,
                 'refunds_paise' => $refundsPaise,
                 'net_receipts_paise' => $netReceiptsPaise,
                 'paid_orders_count' => $paidOrdersCount,
+                'pending_orders_count' => $pendingOrdersCount,
+                'failed_orders_count' => $failedOrdersCount,
                 'refunded_orders_count' => $refundedOrdersCount,
+                'total_units_sold' => $totalUnitsSold,
                 'total_downloads_count' => $totalDownloadsCount,
                 'total_products_count' => $totalProductsCount,
                 'published_products_count' => $publishedProductsCount,
+                'total_users_count' => $totalUsersCount,
+                'customers_count' => $customersCount,
+                'paying_customers_count' => $payingCustomersCount,
             ],
             'topProducts' => $topProducts,
             'recentOrders' => $recentOrders,

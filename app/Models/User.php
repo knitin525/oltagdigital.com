@@ -57,4 +57,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(CartItem::class);
     }
+
+    public function downloadLogs(): HasMany
+    {
+        return $this->hasMany(DownloadLog::class);
+    }
+
+    public function supportQueries(): HasMany
+    {
+        return $this->hasMany(SupportQuery::class);
+    }
 }

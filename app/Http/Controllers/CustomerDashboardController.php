@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DownloadLog;
 use App\Models\Entitlement;
 use App\Models\Order;
+use App\Models\SupportQuery;
+use App\Models\User;
 use App\Services\InvoicePdfService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -14,10 +17,29 @@ use Inertia\Response;
 
 class CustomerDashboardController extends Controller
 {
+    public function dashboard(Request $request): Response
+    {
+        return Inertia::render('Customer/Dashboard', array_merge(
+            $this->buildDashboardPayload($request->user()),
+            ['highlightedOrder' => $request->query('order')]
+        ));
+    }
+
     public function index(Request $request): Response
     {
-        $user = $request->user();
+        return Inertia::render('Customer/MyDownloads', array_merge(
+            $this->buildDashboardPayload($request->user()),
+            ['highlightedOrder' => $request->query('order')]
+        ));
+    }
 
+    /**
+     * Build the full customer history payload (library, orders/payments, download logs, and queries).
+     *
+     * @return array<string, mixed>
+     */
+    private function buildDashboardPayload(User $user): array
+    {
         $entitlements = Entitlement::query()
             ->where('user_id', $user->id)
             ->active()
@@ -29,7 +51,7 @@ class CustomerDashboardController extends Controller
             ->get()
             ->unique('product_id')
             ->values()
-            ->map(function (Entitlement $entitlement) {
+            ->map(function (Entitlement $entitlement): array {
                 $product = $entitlement->product;
                 $order = $entitlement->order;
 
@@ -47,7 +69,7 @@ class CustomerDashboardController extends Controller
                         'license_terms' => $product->license_terms,
                         'thumbnail_url' => $product->thumbnail_path ? '/storage/'.ltrim($product->thumbnail_path, '/') : null,
                         'is_available_on_storefront' => $product->isLiveOnStorefront(),
-                        'files' => $product->activeFiles->map(fn ($file) => [
+                        'files' => $product->activeFiles->map(fn ($file): array => [
                             'id' => $file->id,
                             'display_name' => $file->display_name,
                             'size_bytes' => $file->size_bytes,
@@ -62,39 +84,87 @@ class CustomerDashboardController extends Controller
                 ];
             });
 
-        $orders = Order::query()
+        $ordersCollection = Order::query()
             ->where('user_id', $user->id)
             ->with('items')
             ->latest()
+            ->get();
+
+        $orders = $ordersCollection->map(fn (Order $order): array => [
+            'id' => $order->id,
+            'order_number' => $order->order_number,
+            'status' => $order->status,
+            'payment_provider' => $order->payment_provider,
+            'subtotal_paise' => $order->subtotal_paise,
+            'discount_paise' => $order->discount_paise,
+            'total_paise' => $order->total_paise,
+            'coupon_code' => $order->coupon_code,
+            'razorpay_order_id' => $order->razorpay_order_id,
+            'razorpay_payment_id' => $order->razorpay_payment_id,
+            'failure_reason' => $order->failure_reason,
+            'paid_at' => $order->paid_at?->toIso8601String(),
+            'created_at' => $order->created_at?->toIso8601String(),
+            'receipt_url' => '/orders/'.$order->order_number.'/receipt',
+            'invoice_pdf_url' => '/orders/'.$order->order_number.'/invoice.pdf',
+            'items' => $order->items->map(fn ($item): array => [
+                'id' => $item->id,
+                'item_type' => $item->item_type,
+                'title_snapshot' => $item->title_snapshot,
+                'unit_price_paise' => $item->unit_price_paise,
+                'license_type_snapshot' => $item->license_type_snapshot,
+            ])->all(),
+        ]);
+
+        $downloadLogs = DownloadLog::query()
+            ->where('user_id', $user->id)
+            ->with(['product:id,title,slug', 'file:id,display_name', 'order:id,order_number'])
+            ->latest('downloaded_at')
+            ->take(30)
             ->get()
-            ->map(fn (Order $order) => [
-                'id' => $order->id,
-                'order_number' => $order->order_number,
-                'status' => $order->status,
-                'payment_provider' => $order->payment_provider,
-                'subtotal_paise' => $order->subtotal_paise,
-                'discount_paise' => $order->discount_paise,
-                'total_paise' => $order->total_paise,
-                'coupon_code' => $order->coupon_code,
-                'razorpay_payment_id' => $order->razorpay_payment_id,
-                'paid_at' => $order->paid_at?->toIso8601String(),
-                'created_at' => $order->created_at?->toIso8601String(),
-                'receipt_url' => '/orders/'.$order->order_number.'/receipt',
-                'invoice_pdf_url' => '/orders/'.$order->order_number.'/invoice.pdf',
-                'items' => $order->items->map(fn ($item) => [
-                    'id' => $item->id,
-                    'item_type' => $item->item_type,
-                    'title_snapshot' => $item->title_snapshot,
-                    'unit_price_paise' => $item->unit_price_paise,
-                    'license_type_snapshot' => $item->license_type_snapshot,
-                ])->all(),
+            ->map(fn (DownloadLog $log): array => [
+                'id' => $log->id,
+                'product_title' => $log->product?->title ?? 'Digital Product',
+                'product_slug' => $log->product?->slug,
+                'file_name' => $log->file?->display_name ?? 'File',
+                'order_number' => $log->order?->order_number,
+                'downloaded_at' => $log->downloaded_at?->toIso8601String(),
             ]);
 
-        return Inertia::render('Customer/MyDownloads', [
+        $supportQueries = SupportQuery::query()
+            ->where(function ($q) use ($user): void {
+                $q->where('user_id', $user->id)
+                    ->orWhere('email', $user->email);
+            })
+            ->latest()
+            ->take(20)
+            ->get()
+            ->map(fn (SupportQuery $query): array => [
+                'id' => $query->id,
+                'subject' => $query->subject,
+                'order_number' => $query->order_number,
+                'status' => $query->status,
+                'created_at' => $query->created_at?->toIso8601String(),
+            ]);
+
+        $totalSpentPaise = (int) $ordersCollection->where('status', 'paid')->sum('total_paise');
+        $paidOrdersCount = $ordersCollection->where('status', 'paid')->count();
+        $totalDownloadsCount = DownloadLog::query()->where('user_id', $user->id)->count();
+
+        return [
+            'summary' => [
+                'total_spent_paise' => $totalSpentPaise,
+                'paid_orders_count' => $paidOrdersCount,
+                'total_orders_count' => $ordersCollection->count(),
+                'owned_products_count' => $entitlements->count(),
+                'total_downloads_count' => $totalDownloadsCount,
+                'queries_count' => $supportQueries->count(),
+                'member_since' => $user->created_at?->toIso8601String(),
+            ],
             'entitlements' => $entitlements,
             'orders' => $orders,
-            'highlightedOrder' => $request->query('order'),
-        ]);
+            'downloadLogs' => $downloadLogs,
+            'supportQueries' => $supportQueries,
+        ];
     }
 
     public function receipt(Request $request, Order $order): Response

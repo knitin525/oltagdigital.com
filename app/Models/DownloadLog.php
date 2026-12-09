@@ -40,4 +40,9 @@ class DownloadLog extends Model
     {
         return $this->belongsTo(ProductFile::class, 'product_file_id');
     }
+
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
 }

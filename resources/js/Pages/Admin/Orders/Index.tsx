@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Head, router } from '@inertiajs/react';
-import { CheckCircle2, Receipt, RotateCcw, Search } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { CheckCircle2, Download, Receipt, RotateCcw, Search } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatDate, formatInr } from '@/lib/format';
 
 interface AdminOrderRow {
     id: number;
+    user_id: number | null;
     order_number: string;
     customer_name: string;
     customer_email: string;
@@ -17,6 +18,7 @@ interface AdminOrderRow {
     razorpay_payment_id: string | null;
     failure_reason: string | null;
     created_at: string;
+    invoice_pdf_url: string;
     items: { id: number; title_snapshot: string; unit_price_paise: number }[];
     entitlements: {
         id: number;
@@ -37,9 +39,20 @@ const statusTabs = [
 export default function AdminOrdersIndex({
     orders,
     filters,
+    paymentSummary,
 }: {
     orders: { data: AdminOrderRow[] };
     filters: { q: string; status: string };
+    paymentSummary: {
+        paid_total_paise: number;
+        paid_count: number;
+        pending_total_paise: number;
+        pending_count: number;
+        failed_count: number;
+        refunded_total_paise: number;
+        refunded_count: number;
+        total_units_sold: number;
+    };
 }) {
     const [q, setQ] = useState(filters.q || '');
 
@@ -62,6 +75,40 @@ export default function AdminOrdersIndex({
             <Head title="Orders Lookup" />
 
             <div className="space-y-6">
+                {/* Payment & Sales Summary */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="rounded-2xl bg-white border border-zinc-200 p-4 shadow-xs">
+                        <div className="text-xs text-zinc-500">Total Paid Payments</div>
+                        <div className="font-display font-extrabold text-xl text-[#28A745] mt-1">
+                            {formatInr(paymentSummary.paid_total_paise)}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">{paymentSummary.paid_count} transactions</div>
+                    </div>
+                    <div className="rounded-2xl bg-white border border-zinc-200 p-4 shadow-xs">
+                        <div className="text-xs text-zinc-500">Total Products Sold</div>
+                        <div className="font-display font-extrabold text-xl text-zinc-900 mt-1">
+                            {paymentSummary.total_units_sold}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">Paid line items</div>
+                    </div>
+                    <div className="rounded-2xl bg-white border border-zinc-200 p-4 shadow-xs">
+                        <div className="text-xs text-zinc-500">Pending / Failed</div>
+                        <div className="font-display font-extrabold text-xl text-zinc-900 mt-1">
+                            {formatInr(paymentSummary.pending_total_paise)}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                            {paymentSummary.pending_count} pending • {paymentSummary.failed_count} failed
+                        </div>
+                    </div>
+                    <div className="rounded-2xl bg-white border border-zinc-200 p-4 shadow-xs">
+                        <div className="text-xs text-zinc-500">Refunded Total</div>
+                        <div className="font-display font-extrabold text-xl text-amber-600 mt-1">
+                            {formatInr(paymentSummary.refunded_total_paise)}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">{paymentSummary.refunded_count} refunded</div>
+                    </div>
+                </div>
+
                 <div className="rounded-2xl bg-white border border-zinc-200 p-5 sm:p-6 shadow-xs space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
@@ -178,7 +225,14 @@ export default function AdminOrdersIndex({
                                             </span>
                                         </div>
                                         <div className="text-xs text-zinc-600 mt-1">
-                                            {o.customer_name} ({o.customer_email}) • {formatDate(o.created_at)}
+                                            {o.user_id ? (
+                                                <Link href={`/admin/users/${o.user_id}`} className="font-semibold text-zinc-900 hover:text-[#28A745] underline">
+                                                    {o.customer_name}
+                                                </Link>
+                                            ) : (
+                                                o.customer_name
+                                            )}{' '}
+                                            ({o.customer_email}) • {formatDate(o.created_at)}
                                         </div>
                                         {(o.razorpay_order_id || o.razorpay_payment_id) && (
                                             <div className="text-[11px] font-mono text-zinc-500 mt-1">
@@ -193,6 +247,12 @@ export default function AdminOrdersIndex({
                                             {formatInr(o.total_paise)}
                                         </div>
                                         <div className="flex items-center gap-2 mt-2 justify-end">
+                                            <a
+                                                href={o.invoice_pdf_url}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold"
+                                            >
+                                                <Download className="w-3.5 h-3.5" /> PDF Invoice
+                                            </a>
                                             {o.status !== 'paid' && o.status !== 'refunded' && (
                                                 <button
                                                     type="button"

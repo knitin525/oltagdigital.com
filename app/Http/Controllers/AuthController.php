@@ -17,7 +17,7 @@ class AuthController extends Controller
     public function showLogin(Request $request): Response
     {
         return Inertia::render('Auth/Login', [
-            'redirect' => $request->query('redirect', '/my-downloads'),
+            'redirect' => $request->query('redirect', '/dashboard'),
         ]);
     }
 
@@ -62,7 +62,7 @@ class AuthController extends Controller
             return redirect($redirect);
         }
 
-        return redirect()->intended($user->isAdmin() ? '/admin' : '/my-downloads');
+        return redirect()->intended($user->isAdmin() ? '/admin' : '/dashboard');
     }
 
     public function showTwoFactorChallenge(Request $request): Response|RedirectResponse
@@ -136,13 +136,13 @@ class AuthController extends Controller
             return redirect($redirect);
         }
 
-        return redirect()->intended($user->isAdmin() ? '/admin' : '/my-downloads');
+        return redirect()->intended($user->isAdmin() ? '/admin' : '/dashboard');
     }
 
     public function showRegister(Request $request): Response
     {
         return Inertia::render('Auth/Register', [
-            'redirect' => $request->query('redirect', '/my-downloads'),
+            'redirect' => $request->query('redirect', '/dashboard'),
         ]);
     }
 
@@ -174,7 +174,7 @@ class AuthController extends Controller
             return redirect($redirect);
         }
 
-        return redirect('/my-downloads')->with('success', 'Welcome to Oltag Digital!');
+        return redirect('/dashboard')->with('success', 'Welcome to Oltag Digital!');
     }
 
     public function logout(Request $request): RedirectResponse

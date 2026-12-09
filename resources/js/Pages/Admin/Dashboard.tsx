@@ -8,6 +8,8 @@ import {
     PackagePlus,
     Receipt,
     RotateCcw,
+    ShoppingBag,
+    Users,
 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatDate, formatInr } from '@/lib/format';
@@ -15,13 +17,20 @@ import { formatDate, formatInr } from '@/lib/format';
 interface DashboardProps {
     metrics: {
         paid_sales_paise: number;
+        pending_sales_paise: number;
         refunds_paise: number;
         net_receipts_paise: number;
         paid_orders_count: number;
+        pending_orders_count: number;
+        failed_orders_count: number;
         refunded_orders_count: number;
+        total_units_sold: number;
         total_downloads_count: number;
         total_products_count: number;
         published_products_count: number;
+        total_users_count: number;
+        customers_count: number;
+        paying_customers_count: number;
     };
     topProducts: {
         id: number;
@@ -35,13 +44,17 @@ interface DashboardProps {
     }[];
     recentOrders: {
         id: number;
+        user_id: number | null;
         order_number: string;
         customer_name: string;
         customer_email: string;
         total_paise: number;
         status: string;
         payment_provider: string;
+        razorpay_payment_id: string | null;
+        paid_at: string | null;
         created_at: string;
+        invoice_pdf_url: string;
         items_summary: string;
     }[];
 }
@@ -67,10 +80,16 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                         <Link
+                            href="/admin/users"
+                            className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800 transition-colors"
+                        >
+                            Users ({metrics.total_users_count})
+                        </Link>
+                        <Link
                             href="/admin/orders"
                             className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800 transition-colors"
                         >
-                            Order Lookup
+                            Payment History
                         </Link>
                         <Link
                             href="/admin/products/create"
@@ -120,11 +139,11 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                     </Link>
                 </div>
 
-                {/* Real Revenue & Activity Metrics */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Real Revenue, Sales, Users & Activity Metrics */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                     <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
                         <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-                            <span>Paid Sales</span>
+                            <span>Total Paid Payments</span>
                             <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#28A745] flex items-center justify-center">
                                 <IndianRupee className="w-4 h-4" />
                             </span>
@@ -133,9 +152,42 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                             {formatInr(metrics.paid_sales_paise)}
                         </div>
                         <div className="text-xs text-zinc-500 mt-1">
-                            {metrics.paid_orders_count} paid orders
+                            {metrics.paid_orders_count} paid • {metrics.pending_orders_count} pending • {metrics.failed_orders_count} failed
                         </div>
                     </div>
+
+                    <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
+                        <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+                            <span>Products Sold</span>
+                            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#28A745] flex items-center justify-center">
+                                <ShoppingBag className="w-4 h-4" />
+                            </span>
+                        </div>
+                        <div className="font-display font-extrabold text-2xl text-zinc-900 mt-2">
+                            {metrics.total_units_sold}
+                        </div>
+                        <div className="text-xs text-zinc-500 mt-1">
+                            {metrics.published_products_count} live of {metrics.total_products_count} products
+                        </div>
+                    </div>
+
+                    <Link
+                        href="/admin/users"
+                        className="rounded-2xl bg-white border border-zinc-200 hover:border-[#28A745] p-5 shadow-xs transition-colors"
+                    >
+                        <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+                            <span>Registered Users</span>
+                            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#28A745] flex items-center justify-center">
+                                <Users className="w-4 h-4" />
+                            </span>
+                        </div>
+                        <div className="font-display font-extrabold text-2xl text-zinc-900 mt-2">
+                            {metrics.total_users_count}
+                        </div>
+                        <div className="text-xs text-zinc-500 mt-1">
+                            {metrics.paying_customers_count} paying • {metrics.customers_count} customers
+                        </div>
+                    </Link>
 
                     <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
                         <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
@@ -150,19 +202,6 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                         <div className="text-xs text-zinc-500 mt-1">
                             {metrics.refunded_orders_count} refunded orders
                         </div>
-                    </div>
-
-                    <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
-                        <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-                            <span>Net Receipts</span>
-                            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#28A745] flex items-center justify-center">
-                                <Receipt className="w-4 h-4" />
-                            </span>
-                        </div>
-                        <div className="font-display font-extrabold text-2xl text-zinc-900 mt-2">
-                            {formatInr(metrics.net_receipts_paise)}
-                        </div>
-                        <div className="text-xs text-zinc-500 mt-1">Verified INR receipts</div>
                     </div>
 
                     <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
@@ -216,9 +255,11 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
 
                     <div className="rounded-2xl bg-white border border-zinc-200 p-6">
                         <div className="flex items-center justify-between mb-4">
-                            <h2 className="font-display font-bold text-base text-zinc-900">Recent Orders</h2>
+                            <h2 className="font-display font-bold text-base text-zinc-900">
+                                Recent Payment History
+                            </h2>
                             <Link href="/admin/orders" className="text-xs font-semibold text-[#28A745] hover:underline">
-                                Order lookup
+                                View all payments
                             </Link>
                         </div>
                         {recentOrders.length === 0 ? (
@@ -229,17 +270,29 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                                     <div key={o.id} className="py-3 flex items-center justify-between gap-3">
                                         <div className="min-w-0">
                                             <div className="text-sm font-medium text-zinc-900 truncate">
-                                                {o.order_number} — {o.customer_name}
+                                                {o.order_number} —{' '}
+                                                {o.user_id ? (
+                                                    <Link href={`/admin/users/${o.user_id}`} className="hover:text-[#28A745] underline">
+                                                        {o.customer_name}
+                                                    </Link>
+                                                ) : (
+                                                    o.customer_name
+                                                )}
                                             </div>
                                             <div className="text-xs text-zinc-500 truncate">
-                                                {o.customer_email} • {formatDate(o.created_at)}
+                                                {o.customer_email} • {o.razorpay_payment_id || o.payment_provider} • {formatDate(o.paid_at || o.created_at)}
                                             </div>
                                         </div>
                                         <div className="text-right shrink-0">
                                             <div className="text-sm font-semibold text-zinc-900">
                                                 {formatInr(o.total_paise)}
                                             </div>
-                                            <span className="text-[11px] capitalize text-zinc-500">{o.status}</span>
+                                            <div className="flex items-center justify-end gap-2 text-[11px]">
+                                                <span className="capitalize text-zinc-500">{o.status}</span>
+                                                <a href={o.invoice_pdf_url} className="text-[#28A745] font-semibold hover:underline">
+                                                    PDF
+                                                </a>
+                                            </div>
                                         </div>
                                     </div>
                                 ))}

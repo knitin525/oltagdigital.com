@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Services\OrderFulfillmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,7 @@ class AdminOrderController extends Controller
 
         $orders = $query->latest()->paginate(20)->withQueryString()->through(fn (Order $o) => [
             'id' => $o->id,
+            'user_id' => $o->user_id,
             'order_number' => $o->order_number,
             'customer_name' => $o->customer_name,
             'customer_email' => $o->customer_email,
@@ -54,6 +56,7 @@ class AdminOrderController extends Controller
             'paid_at' => $o->paid_at?->toIso8601String(),
             'refunded_at' => $o->refunded_at?->toIso8601String(),
             'created_at' => $o->created_at?->toIso8601String(),
+            'invoice_pdf_url' => '/orders/'.$o->order_number.'/invoice.pdf',
             'items' => $o->items->map(fn ($i) => [
                 'id' => $i->id,
                 'title_snapshot' => $i->title_snapshot,
@@ -73,6 +76,16 @@ class AdminOrderController extends Controller
             'filters' => [
                 'q' => $search,
                 'status' => $status,
+            ],
+            'paymentSummary' => [
+                'paid_total_paise' => (int) Order::query()->where('status', 'paid')->sum('total_paise'),
+                'paid_count' => Order::query()->where('status', 'paid')->count(),
+                'pending_total_paise' => (int) Order::query()->where('status', 'pending')->sum('total_paise'),
+                'pending_count' => Order::query()->where('status', 'pending')->count(),
+                'failed_count' => Order::query()->where('status', 'failed')->count(),
+                'refunded_total_paise' => (int) Order::query()->where('status', 'refunded')->sum('total_paise'),
+                'refunded_count' => Order::query()->where('status', 'refunded')->count(),
+                'total_units_sold' => (int) OrderItem::query()->whereHas('order', fn ($q) => $q->where('status', 'paid'))->count(),
             ],
         ]);
     }

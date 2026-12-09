@@ -13,6 +13,7 @@ import {
     Settings,
     Sparkles,
     Tag,
+    Users,
     X,
 } from 'lucide-react';
 import type { SharedProps } from '@/types';
@@ -26,7 +27,8 @@ const navItems = [
     { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
     { href: '/admin/products/create', label: 'Add Product', icon: PackagePlus, highlight: true },
     { href: '/admin/products', label: 'Manage Products', icon: Package },
-    { href: '/admin/orders', label: 'Orders & Lookup', icon: Receipt },
+    { href: '/admin/orders', label: 'Orders & Payments', icon: Receipt },
+    { href: '/admin/users', label: 'Users & Activity', icon: Users },
     { href: '/admin/bundles', label: 'Bundles', icon: Layers },
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
     { href: '/admin/coupons', label: 'Coupons', icon: Tag },

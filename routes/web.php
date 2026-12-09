@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminProductController;
 use App\Http\Controllers\Admin\AdminSettingsController;
 use App\Http\Controllers\Admin\AdminTwoFactorController;
+use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\GoogleDriveController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
@@ -65,6 +66,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/checkout/failed', [CheckoutController::class, 'markFailed'])->name('checkout.failed');
     Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->name('products.claim-free');
 
+    Route::get('/dashboard', [CustomerDashboardController::class, 'dashboard'])->name('customer.dashboard');
     Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
     Route::get('/orders/{order:order_number}/receipt', [CustomerDashboardController::class, 'receipt'])->name('orders.receipt');
     Route::get('/orders/{order:order_number}/invoice.pdf', [CustomerDashboardController::class, 'invoicePdf'])->name('orders.invoice-pdf');
@@ -112,6 +114,9 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::post('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+
+    Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+    Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');

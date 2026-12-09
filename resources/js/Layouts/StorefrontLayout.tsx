@@ -223,6 +223,13 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                         {auth.user ? (
                             <div className="hidden sm:flex items-center gap-2 shrink-0">
                                 <Link
+                                    href="/dashboard"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-sm font-semibold text-zinc-900 whitespace-nowrap transition-colors"
+                                >
+                                    <LayoutDashboard className="w-4 h-4 shrink-0 text-[#28A745]" />
+                                    <span>Dashboard</span>
+                                </Link>
+                                <Link
                                     href="/my-downloads"
                                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-sm font-semibold text-white whitespace-nowrap transition-colors shadow-xs"
                                 >
@@ -295,6 +302,12 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                         <div className="pt-2 border-t border-zinc-200 flex flex-wrap gap-2">
                             {auth.user ? (
                                 <>
+                                    <Link
+                                        href="/dashboard"
+                                        className="flex-1 text-center px-3 py-2 rounded-lg bg-zinc-100 text-zinc-900 text-sm font-semibold"
+                                    >
+                                        Dashboard
+                                    </Link>
                                     <Link
                                         href="/my-downloads"
                                         className="flex-1 text-center px-3 py-2 rounded-lg bg-[#28A745] text-white text-sm font-semibold"
