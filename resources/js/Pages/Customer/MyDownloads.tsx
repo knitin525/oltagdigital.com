@@ -38,6 +38,7 @@ interface OrderRow {
     paid_at?: string | null;
     created_at?: string | null;
     receipt_url: string;
+    invoice_pdf_url?: string;
     items: {
         id: number;
         item_type: string;
@@ -206,12 +207,20 @@ export default function MyDownloads({
                                                 {formatInr(order.total_paise)}
                                             </td>
                                             <td className="px-4 py-3 text-right">
-                                                <Link
-                                                    href={order.receipt_url}
-                                                    className="inline-flex items-center gap-1 text-xs text-[#28A745] hover:underline font-semibold"
-                                                >
-                                                    <FileText className="w-3.5 h-3.5" /> Receipt
-                                                </Link>
+                                                <div className="inline-flex items-center gap-3">
+                                                    <a
+                                                        href={order.invoice_pdf_url || `/orders/${order.order_number}/invoice.pdf`}
+                                                        className="inline-flex items-center gap-1 text-xs text-zinc-700 hover:text-zinc-900 hover:underline font-semibold"
+                                                    >
+                                                        <Download className="w-3.5 h-3.5" /> PDF
+                                                    </a>
+                                                    <Link
+                                                        href={order.receipt_url}
+                                                        className="inline-flex items-center gap-1 text-xs text-[#28A745] hover:underline font-semibold"
+                                                    >
+                                                        <FileText className="w-3.5 h-3.5" /> Receipt
+                                                    </Link>
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}

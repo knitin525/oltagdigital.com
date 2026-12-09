@@ -27,6 +27,9 @@ Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles'
 Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
 Route::get('/products/{slug}', [StorefrontController::class, 'productShow'])->name('products.show');
 Route::get('/support', [StorefrontController::class, 'support'])->name('support');
+Route::post('/support', [StorefrontController::class, 'submitSupportQuery'])
+    ->middleware('throttle:10,1')
+    ->name('support.submit');
 
 // Authentication
 Route::middleware('guest')->group(function () {
@@ -59,6 +62,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
     Route::get('/orders/{order:order_number}/receipt', [CustomerDashboardController::class, 'receipt'])->name('orders.receipt');
+    Route::get('/orders/{order:order_number}/invoice.pdf', [CustomerDashboardController::class, 'invoicePdf'])->name('orders.invoice-pdf');
 
     // Signed private file download (works even if product was removed from storefront after purchase)
     Route::get('/downloads/{product}/{file}', [DownloadController::class, 'download'])

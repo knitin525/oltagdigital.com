@@ -1,6 +1,6 @@
 import React from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Download, Printer } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { formatDate, formatInr } from '@/lib/format';
 
@@ -19,6 +19,7 @@ interface ReceiptProps {
         coupon_code?: string | null;
         paid_at?: string | null;
         created_at?: string | null;
+        invoice_pdf_url?: string;
         items: {
             id: number;
             title_snapshot: string;
@@ -40,13 +41,21 @@ export default function Receipt({ order }: ReceiptProps) {
                     >
                         <ArrowLeft className="w-4 h-4" /> Back to My Downloads
                     </Link>
-                    <button
-                        type="button"
-                        onClick={() => window.print()}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white"
-                    >
-                        <Printer className="w-3.5 h-3.5" /> Print Receipt
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <a
+                            href={order.invoice_pdf_url || `/orders/${order.order_number}/invoice.pdf`}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-xs font-semibold text-white"
+                        >
+                            <Download className="w-3.5 h-3.5" /> Download PDF Invoice
+                        </a>
+                        <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white"
+                        >
+                            <Printer className="w-3.5 h-3.5" /> Print Receipt
+                        </button>
+                    </div>
                 </div>
 
                 <div className="rounded-2xl bg-white border border-zinc-200 shadow-sm p-6 sm:p-8 space-y-6">

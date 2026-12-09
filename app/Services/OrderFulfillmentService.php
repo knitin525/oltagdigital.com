@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\AdminOrderNotificationMail;
 use App\Mail\OrderConfirmedMail;
 use App\Models\Bundle;
 use App\Models\CartItem;
@@ -244,6 +245,19 @@ class OrderFulfillmentService
                     'order_id' => $updatedOrder->id,
                     'error' => $e->getMessage(),
                 ]);
+            }
+
+            $adminEmail = trim((string) config('mail.admin_address', ''));
+            if ($adminEmail !== '') {
+                try {
+                    Mail::to($adminEmail)->send(new AdminOrderNotificationMail($updatedOrder));
+                } catch (\Throwable $e) {
+                    Log::warning('Failed sending admin order notification email', [
+                        'order_id' => $updatedOrder->id,
+                        'admin_email' => $adminEmail,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
             }
         }
 

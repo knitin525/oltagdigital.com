@@ -2,11 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\SupportQueryConfirmationMail;
+use App\Mail\SupportQueryReceivedMail;
 use App\Models\Bundle;
 use App\Models\Category;
 use App\Models\HomepageCollection;
 use App\Models\Product;
+use App\Models\SupportQuery;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -276,6 +282,54 @@ class StorefrontController extends Controller
     public function support(): Response
     {
         return Inertia::render('Storefront/Support');
+    }
+
+    public function submitSupportQuery(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'order_number' => ['nullable', 'string', 'max:64'],
+            'subject' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'min:5', 'max:5000'],
+        ]);
+
+        $supportQuery = SupportQuery::create([
+            'user_id' => $request->user()?->id,
+            'name' => trim($validated['name']),
+            'email' => trim($validated['email']),
+            'phone' => isset($validated['phone']) && trim($validated['phone']) !== '' ? trim($validated['phone']) : null,
+            'order_number' => isset($validated['order_number']) && trim($validated['order_number']) !== '' ? strtoupper(trim($validated['order_number'])) : null,
+            'subject' => trim($validated['subject']),
+            'message' => trim($validated['message']),
+            'status' => 'new',
+        ]);
+
+        $adminEmail = trim((string) config('mail.admin_address', ''));
+        if ($adminEmail !== '') {
+            try {
+                Mail::to($adminEmail)->send(new SupportQueryReceivedMail($supportQuery));
+            } catch (\Throwable $e) {
+                Log::warning('Failed sending support query notification email', [
+                    'support_query_id' => $supportQuery->id,
+                    'admin_email' => $adminEmail,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        try {
+            Mail::to($supportQuery->email)->send(new SupportQueryConfirmationMail($supportQuery));
+        } catch (\Throwable $e) {
+            Log::warning('Failed sending support query confirmation email', [
+                'support_query_id' => $supportQuery->id,
+                'customer_email' => $supportQuery->email,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return back()->with('success', 'Your query has been sent! We have emailed a confirmation and will reply soon.');
     }
 
     private function serializeProductCard(Product $p): array

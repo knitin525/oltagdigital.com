@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Entitlement;
 use App\Models\Order;
+use App\Services\InvoicePdfService;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
@@ -78,6 +80,7 @@ class CustomerDashboardController extends Controller
                 'paid_at' => $order->paid_at?->toIso8601String(),
                 'created_at' => $order->created_at?->toIso8601String(),
                 'receipt_url' => '/orders/'.$order->order_number.'/receipt',
+                'invoice_pdf_url' => '/orders/'.$order->order_number.'/invoice.pdf',
                 'items' => $order->items->map(fn ($item) => [
                     'id' => $item->id,
                     'item_type' => $item->item_type,
@@ -114,8 +117,19 @@ class CustomerDashboardController extends Controller
                 'coupon_code' => $order->coupon_code,
                 'paid_at' => $order->paid_at?->toIso8601String(),
                 'created_at' => $order->created_at?->toIso8601String(),
+                'invoice_pdf_url' => '/orders/'.$order->order_number.'/invoice.pdf',
                 'items' => $order->items,
             ],
+        ]);
+    }
+
+    public function invoicePdf(Order $order, InvoicePdfService $invoicePdf): HttpResponse
+    {
+        Gate::authorize('view', $order);
+
+        return response($invoicePdf->generate($order), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$invoicePdf->filename($order).'"',
         ]);
     }
 }
