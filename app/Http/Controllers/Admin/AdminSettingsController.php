@@ -19,6 +19,7 @@ class AdminSettingsController extends Controller
             'googleDrive' => [
                 'configured' => $drive->isOAuthConfigured(),
                 'connected' => $drive->isConnected(),
+                'can_upload' => $drive->isConnected() && $drive->hasUploadScope(),
                 'email' => $drive->getConnectedEmail(),
                 'redirect_uri' => config('services.google_drive.redirect_uri'),
                 'folder_id' => config('services.google_drive.folder_id'),

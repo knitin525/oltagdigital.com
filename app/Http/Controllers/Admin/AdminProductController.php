@@ -9,8 +9,10 @@ use App\Models\ProductFile;
 use App\Services\GoogleDriveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -89,6 +91,7 @@ class AdminProductController extends Controller
             'product' => null,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'googleDriveConnected' => $drive->isConnected(),
+            'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
         ]);
     }
 
@@ -113,33 +116,48 @@ class AdminProductController extends Controller
         $status = $validated['status'];
         $publishedAt = $status === 'published' ? now() : null;
 
-        $product = Product::create([
-            'category_id' => $validated['category_id'] ?: null,
-            'title' => $validated['title'],
-            'slug' => $slug,
-            'short_description' => $validated['short_description'],
-            'full_description' => $validated['full_description'],
-            'product_type' => $validated['product_type'],
-            'file_format' => $validated['file_format'],
-            'compatible_software' => $this->parseCsvOrArray($validated['compatible_software'] ?? ''),
-            'software_requirements' => $validated['software_requirements'] ?? null,
-            'tags' => $this->parseCsvOrArray($validated['tags'] ?? ''),
-            'price_paise' => $pricePaise,
-            'sale_price_paise' => $salePricePaise,
-            'is_free' => $isFree,
-            'license_type' => $validated['license_type'],
-            'license_terms' => $validated['license_terms'] ?? null,
-            'thumbnail_path' => $thumbnailPath,
-            'preview_type' => $validated['preview_type'] ?? 'gallery',
-            'preview_media' => $previewMedia,
-            'status' => $status,
-            'published_at' => $publishedAt,
-            'scheduled_for' => $status === 'scheduled' ? ($validated['scheduled_for'] ?? null) : null,
-            'is_featured' => (bool) ($validated['is_featured'] ?? false),
-            'version' => $validated['version'] ?? '1.0.0',
-        ]);
+        $product = DB::transaction(function () use (
+            $request,
+            $validated,
+            $slug,
+            $pricePaise,
+            $salePricePaise,
+            $isFree,
+            $thumbnailPath,
+            $previewMedia,
+            $status,
+            $publishedAt
+        ): Product {
+            $product = Product::create([
+                'category_id' => $validated['category_id'] ?: null,
+                'title' => $validated['title'],
+                'slug' => $slug,
+                'short_description' => $validated['short_description'],
+                'full_description' => $validated['full_description'],
+                'product_type' => $validated['product_type'],
+                'file_format' => $validated['file_format'],
+                'compatible_software' => $this->parseCsvOrArray($validated['compatible_software'] ?? ''),
+                'software_requirements' => $validated['software_requirements'] ?? null,
+                'tags' => $this->parseCsvOrArray($validated['tags'] ?? ''),
+                'price_paise' => $pricePaise,
+                'sale_price_paise' => $salePricePaise,
+                'is_free' => $isFree,
+                'license_type' => $validated['license_type'],
+                'license_terms' => $validated['license_terms'] ?? null,
+                'thumbnail_path' => $thumbnailPath,
+                'preview_type' => $validated['preview_type'] ?? 'gallery',
+                'preview_media' => $previewMedia,
+                'status' => $status,
+                'published_at' => $publishedAt,
+                'scheduled_for' => $status === 'scheduled' ? ($validated['scheduled_for'] ?? null) : null,
+                'is_featured' => (bool) ($validated['is_featured'] ?? false),
+                'version' => $validated['version'] ?? '1.0.0',
+            ]);
 
-        $this->storeDownloadableFiles($request, $product, false);
+            $this->storeDownloadableFiles($request, $product, false);
+
+            return $product;
+        });
 
         return redirect("/admin/products/{$product->id}/edit")
             ->with('success', "Product \"{$product->title}\" created ({$product->status}).");
@@ -196,6 +214,7 @@ class AdminProductController extends Controller
             ],
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'googleDriveConnected' => $drive->isConnected(),
+            'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
         ]);
     }
 
@@ -412,6 +431,7 @@ class AdminProductController extends Controller
             'thumbnail' => ['nullable', 'image', 'max:102400'],
             'preview_files.*' => ['nullable', 'file', 'max:102400'],
             'download_files.*' => ['nullable', 'file', 'max:512000'],
+            'upload_to_google_drive' => ['boolean'],
             'google_drive_file_input' => ['nullable', 'string', 'max:500'],
             'google_drive_file_name' => ['nullable', 'string', 'max:255'],
         ]);
@@ -487,8 +507,43 @@ class AdminProductController extends Controller
         $nextOrder = (int) $product->files()->max('sort_order') + 1;
 
         if ($hasLocalFiles) {
+            $drive = app(GoogleDriveService::class);
+            $uploadToDrive = $request->has('upload_to_google_drive')
+                ? $request->boolean('upload_to_google_drive')
+                : $drive->isConnected();
+
             foreach ($request->file('download_files') as $file) {
                 if (! $file) {
+                    continue;
+                }
+
+                if ($uploadToDrive && $drive->isConnected()) {
+                    try {
+                        $uploaded = $drive->uploadFile($file);
+                    } catch (\Throwable $e) {
+                        throw ValidationException::withMessages([
+                            'download_files' => $e->getMessage(),
+                        ]);
+                    }
+
+                    $uploadedId = (string) $uploaded['id'];
+                    $uploadedName = (string) ($uploaded['name'] ?? $file->getClientOriginalName());
+
+                    ProductFile::create([
+                        'product_id' => $product->id,
+                        'original_name' => $file->getClientOriginalName(),
+                        'display_name' => $uploadedName,
+                        'storage_path' => "google-drive://{$uploadedId}",
+                        'storage_driver' => 'google_drive',
+                        'external_file_id' => $uploadedId,
+                        'external_url' => $uploaded['webViewLink'] ?? "https://drive.google.com/file/d/{$uploadedId}/view",
+                        'mime_type' => (string) ($uploaded['mimeType'] ?? ($file->getMimeType() ?: 'application/octet-stream')),
+                        'size_bytes' => (int) ($uploaded['size'] ?? ($file->getSize() ?: 0)),
+                        'version' => $product->version,
+                        'is_active' => true,
+                        'sort_order' => $nextOrder++,
+                    ]);
+
                     continue;
                 }
 

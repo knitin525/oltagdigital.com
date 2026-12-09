@@ -51,10 +51,12 @@ export default function ProductForm({
     product,
     categories,
     googleDriveConnected = false,
+    googleDriveCanUpload = false,
 }: {
     product: ExistingProduct | null;
     categories: { id: number; name: string }[];
     googleDriveConnected?: boolean;
+    googleDriveCanUpload?: boolean;
 }) {
     const isEdit = Boolean(product);
     const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
@@ -87,6 +89,7 @@ export default function ProductForm({
         thumbnail: File | null;
         preview_files: File[];
         download_files: File[];
+        upload_to_google_drive: boolean;
         google_drive_file_input: string;
         google_drive_file_name: string;
     }>({
@@ -115,6 +118,7 @@ export default function ProductForm({
         thumbnail: null,
         preview_files: [],
         download_files: [],
+        upload_to_google_drive: googleDriveConnected,
         google_drive_file_input: '',
         google_drive_file_name: '',
     });
@@ -457,6 +461,35 @@ export default function ProductForm({
                                     onChange={(e) => setData('download_files', Array.from(e.target.files || []))}
                                     className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#28A745] file:text-white"
                                 />
+                                {googleDriveConnected && (
+                                    <div className="space-y-1.5">
+                                        <label className="inline-flex items-center gap-2 text-xs text-zinc-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={data.upload_to_google_drive}
+                                                onChange={(e) =>
+                                                    setData('upload_to_google_drive', e.target.checked)
+                                                }
+                                                className="rounded border-zinc-300"
+                                            />
+                                            <span>
+                                                Auto-upload selected files to Google Drive folder
+                                            </span>
+                                        </label>
+                                        {data.upload_to_google_drive && !googleDriveCanUpload && (
+                                            <p className="text-[11px] text-amber-700">
+                                                If upload fails due to read-only access,{' '}
+                                                <Link
+                                                    href="/admin/settings"
+                                                    className="font-semibold underline"
+                                                >
+                                                    reconnect Google Drive in Settings
+                                                </Link>{' '}
+                                                once to enable Drive uploads.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
 
                                 {/* Attach from Google Drive */}
                                 <div className="rounded-xl bg-[#F8F9FB] border border-zinc-200 p-4 space-y-3">

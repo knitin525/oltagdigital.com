@@ -18,6 +18,7 @@ export default function AdminSettingsIndex({
     googleDrive: {
         configured: boolean;
         connected: boolean;
+        can_upload?: boolean;
         email: string | null;
         redirect_uri: string;
         folder_id: string | null;
@@ -158,10 +159,26 @@ export default function AdminSettingsIndex({
                                 </span>
                             </div>
                             <p className="text-xs text-emerald-800">
-                                You can now pick files directly from Google Drive when adding or
-                                editing products. Buyers receive authenticated, expiring streams
-                                without seeing your raw Drive link.
+                                You can upload product files directly into your Google Drive folder
+                                or pick existing Drive files when adding or editing products. Buyers
+                                receive authenticated, expiring streams without seeing your raw Drive link.
                             </p>
+                            {googleDrive.folder_id && (
+                                <a
+                                    href={`https://drive.google.com/drive/folders/${googleDrive.folder_id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-block text-xs font-semibold text-[#28A745] hover:underline"
+                                >
+                                    Open Target Google Drive Folder →
+                                </a>
+                            )}
+                            {googleDrive.can_upload === false && (
+                                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                                    Connected with read-only access. Click <strong>Disconnect Drive</strong> below
+                                    and reconnect once to grant file upload permission to your Drive folder.
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => router.post('/admin/google-drive/disconnect')}

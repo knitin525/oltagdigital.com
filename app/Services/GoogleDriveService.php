@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SiteSetting;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -25,13 +26,22 @@ class GoogleDriveService
         return SiteSetting::getValue('google_drive_email');
     }
 
+    public function hasUploadScope(): bool
+    {
+        $raw = (string) SiteSetting::getValue('google_drive_scopes', '');
+        $scopes = array_filter(explode(' ', $raw));
+
+        return in_array('https://www.googleapis.com/auth/drive', $scopes, true)
+            || in_array('https://www.googleapis.com/auth/drive.file', $scopes, true);
+    }
+
     public function getAuthorizationUrl(string $state): string
     {
         $query = http_build_query([
             'client_id' => config('services.google_drive.client_id'),
             'redirect_uri' => config('services.google_drive.redirect_uri'),
             'response_type' => 'code',
-            'scope' => 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email',
+            'scope' => 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email',
             'access_type' => 'offline',
             'prompt' => 'consent',
             'state' => $state,
@@ -70,6 +80,8 @@ class GoogleDriveService
         $refreshToken = $data['refresh_token'] ?? null;
         $expiresIn = (int) ($data['expires_in'] ?? 3600);
 
+        SiteSetting::setValue('google_drive_scopes', implode(' ', $grantedScopes));
+
         if ($accessToken) {
             SiteSetting::setValue('google_drive_access_token', $accessToken);
             SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + $expiresIn - 60));
@@ -92,6 +104,7 @@ class GoogleDriveService
         SiteSetting::setValue('google_drive_refresh_token', null);
         SiteSetting::setValue('google_drive_token_expires_at', null);
         SiteSetting::setValue('google_drive_email', null);
+        SiteSetting::setValue('google_drive_scopes', null);
     }
 
     public function getValidAccessToken(): string
@@ -183,6 +196,63 @@ class GoogleDriveService
         }
 
         return $response->body();
+    }
+
+    /**
+     * Upload a local file directly to the configured Google Drive folder.
+     *
+     * @return array{id: string, name?: string, mimeType?: string, size?: string|int, webViewLink?: string}
+     */
+    public function uploadFile(UploadedFile $file, ?string $folderId = null): array
+    {
+        $token = $this->getValidAccessToken();
+        $targetFolderId = trim((string) ($folderId ?? config('services.google_drive.folder_id', '')));
+
+        $metadata = [
+            'name' => $file->getClientOriginalName(),
+        ];
+        if ($targetFolderId !== '') {
+            $metadata['parents'] = [$targetFolderId];
+        }
+
+        $boundary = 'oltag_drive_'.bin2hex(random_bytes(12));
+        $metadataJson = json_encode($metadata, JSON_THROW_ON_ERROR);
+        $mimeType = $file->getMimeType() ?: 'application/octet-stream';
+        $fileContents = file_get_contents($file->getRealPath());
+
+        if ($fileContents === false) {
+            throw new RuntimeException('Unable to read uploaded file for Google Drive upload.');
+        }
+
+        $body = "--{$boundary}\r\n"
+            ."Content-Type: application/json; charset=UTF-8\r\n\r\n"
+            ."{$metadataJson}\r\n"
+            ."--{$boundary}\r\n"
+            ."Content-Type: {$mimeType}\r\n\r\n"
+            ."{$fileContents}\r\n"
+            ."--{$boundary}--";
+
+        $response = Http::withToken($token)
+            ->withBody($body, "multipart/related; boundary={$boundary}")
+            ->timeout(120)
+            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,webViewLink');
+
+        if (! $response->successful()) {
+            if ($response->status() === 403 || str_contains($response->body(), 'insufficientPermissions')) {
+                throw new RuntimeException(
+                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
+                );
+            }
+
+            throw new RuntimeException('Unable to upload file to Google Drive: '.$response->body());
+        }
+
+        $uploaded = $response->json();
+        if (empty($uploaded['id'])) {
+            throw new RuntimeException('Google Drive did not return a file ID after upload.');
+        }
+
+        return $uploaded;
     }
 
     /**

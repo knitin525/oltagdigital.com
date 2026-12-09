@@ -11,6 +11,7 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\GoogleDriveService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -119,5 +120,58 @@ class GoogleDriveIntegrationTest extends TestCase
         $res->assertOk();
         $this->assertEquals('DRIVE_ZIP_BINARY_PAYLOAD', $res->getContent());
         $this->assertEquals(1, $product->fresh()->download_count);
+    }
+
+    public function test_admin_uploaded_product_file_auto_uploads_to_google_drive_folder(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'Mockups', 'slug' => 'mockups']);
+
+        config(['services.google_drive.folder_id' => 'folder_OltagAssets123']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
+        SiteSetting::setValue('google_drive_scopes', 'https://www.googleapis.com/auth/drive');
+
+        Http::fake([
+            'https://www.googleapis.com/upload/drive/v3/files*' => Http::response([
+                'id' => '1UploadedDriveFile999',
+                'name' => 'mockup-pack.zip',
+                'mimeType' => 'application/zip',
+                'size' => '18',
+                'webViewLink' => 'https://drive.google.com/file/d/1UploadedDriveFile999/view',
+            ], 200),
+        ]);
+
+        $uploadedFile = UploadedFile::fake()->createWithContent('mockup-pack.zip', 'ZIP_MOCKUP_CONTENT');
+
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => 'Uploaded Mockup Pack',
+            'slug' => 'uploaded-mockup-pack',
+            'category_id' => $category->id,
+            'short_description' => 'Auto-uploaded to Drive',
+            'full_description' => 'Stored directly in Google Drive folder.',
+            'product_type' => 'design_template',
+            'file_format' => 'ZIP',
+            'price_inr' => '599',
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'status' => 'published',
+            'upload_to_google_drive' => true,
+            'download_files' => [$uploadedFile],
+        ])->assertRedirect();
+
+        Http::assertSent(function ($request) {
+            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
+                && str_contains($request->body(), 'folder_OltagAssets123')
+                && str_contains($request->body(), 'ZIP_MOCKUP_CONTENT');
+        });
+
+        $product = Product::query()->where('slug', 'uploaded-mockup-pack')->firstOrFail();
+        $file = ProductFile::query()->where('product_id', $product->id)->firstOrFail();
+
+        $this->assertEquals('google_drive', $file->storage_driver);
+        $this->assertEquals('1UploadedDriveFile999', $file->external_file_id);
+        $this->assertEquals('google-drive://1UploadedDriveFile999', $file->storage_path);
+        $this->assertEquals('mockup-pack.zip', $file->display_name);
     }
 }
