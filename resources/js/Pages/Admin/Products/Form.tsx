@@ -54,19 +54,25 @@ interface DriveFolderItem {
     name: string;
 }
 
-export default function ProductForm({
-    product,
-    categories,
-    googleDriveConnected = false,
-    googleDriveCanUpload = false,
-    googleDriveFolders = [],
-}: {
+interface ProductFormProps {
     product: ExistingProduct | null;
     categories: { id: number; name: string }[];
     googleDriveConnected?: boolean;
     googleDriveCanUpload?: boolean;
     googleDriveFolders?: DriveFolderItem[];
-}) {
+}
+
+export default function ProductForm(props: ProductFormProps) {
+    return <ProductFormInner key={props.product?.id ?? 'new'} {...props} />;
+}
+
+function ProductFormInner({
+    product,
+    categories,
+    googleDriveConnected = false,
+    googleDriveCanUpload = false,
+    googleDriveFolders = [],
+}: ProductFormProps) {
     const isEdit = Boolean(product);
     const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
     const [driveFolders, setDriveFolders] = useState<DriveFolderItem[]>(googleDriveFolders);
