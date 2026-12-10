@@ -52,7 +52,7 @@ class SecurityHeadersMiddleware
             "img-src 'self' data: blob: https:",
             "media-src 'self' blob: https:",
             "connect-src {$connectSrc}",
-            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com{$adSenseFrameHosts}",
+            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com{$adSenseFrameHosts}",
             "worker-src 'self' blob:",
         ];
 
