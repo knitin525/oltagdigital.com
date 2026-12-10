@@ -150,6 +150,7 @@ class AdminProductController extends Controller
                 'thumbnail_path' => $thumbnailPath,
                 'preview_type' => $validated['preview_type'] ?? 'gallery',
                 'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
+                'live_preview_url' => $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null),
                 'preview_media' => $previewMedia,
                 'status' => $status,
                 'published_at' => $publishedAt,
@@ -194,6 +195,7 @@ class AdminProductController extends Controller
                 'thumbnail_url' => $product->thumbnail_path ? '/storage/'.ltrim($product->thumbnail_path, '/') : null,
                 'preview_type' => $product->preview_type,
                 'video_preview_url' => $product->video_preview_url ?? '',
+                'live_preview_url' => $product->live_preview_url ?? '',
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($m, $idx) => [
                     'index' => $idx,
                     'type' => $m['type'] ?? 'image',
@@ -269,6 +271,7 @@ class AdminProductController extends Controller
             'thumbnail_path' => $thumbnailPath,
             'preview_type' => $validated['preview_type'] ?? 'gallery',
             'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
+            'live_preview_url' => $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null),
             'preview_media' => $mergedPreviews,
             'status' => $status,
             'published_at' => $publishedAt,
@@ -452,6 +455,7 @@ class AdminProductController extends Controller
                     }
                 },
             ],
+            'live_preview_url' => ['nullable', 'url:http,https', 'max:2048'],
             'status' => ['required', 'in:draft,scheduled,published,unpublished,archived'],
             'scheduled_for' => ['nullable', 'date'],
             'is_featured' => ['boolean'],
@@ -464,6 +468,16 @@ class AdminProductController extends Controller
             'google_drive_file_input' => ['nullable', 'string', 'max:500'],
             'google_drive_file_name' => ['nullable', 'string', 'max:255'],
         ]);
+    }
+
+    private function normalizeLivePreviewUrl(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim($value);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     private function uniqueSlug(string $source, ?int $ignoreId = null): string

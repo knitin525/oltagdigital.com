@@ -364,7 +364,7 @@ export default function Home({
                             </Link>
 
                             <Link
-                                href="/explore?category=design-templates"
+                                href="/explore?category=website-templates-themes"
                                 className="group bg-[#FFD600] hover:bg-[#FACC15] rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-[84px] p-5 flex flex-col items-center justify-center gap-3 text-zinc-900 transition-transform hover:-translate-y-0.5 shadow-sm"
                             >
                                 <Code2 className="w-12 h-12 stroke-[1.75]" />

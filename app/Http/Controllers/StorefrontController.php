@@ -204,8 +204,8 @@ class StorefrontController extends Controller
             ->withCount(['products' => fn ($q) => $q->published()])
             ->get();
 
-        $formats = ['PSD', 'AI', 'SVG', 'PNG', 'WAV', 'MP3', 'PDF', 'EPUB', 'MP4', 'PRPROJ', 'FIG'];
-        $softwares = ['Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'Adobe Premiere Pro', 'After Effects', 'Ableton Live', 'Lightroom', 'Any PDF Reader'];
+        $formats = ['PSD', 'AI', 'SVG', 'PNG', 'HTML', 'CSS', 'JS', 'React', 'Tailwind', 'Laravel', 'Next.js', 'WordPress', 'WAV', 'MP3', 'PDF', 'EPUB', 'MP4', 'PRPROJ', 'FIG'];
+        $softwares = ['Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'HTML5 / CSS3', 'Tailwind CSS', 'React / Next.js', 'Laravel', 'WordPress', 'Adobe Premiere Pro', 'After Effects', 'Ableton Live', 'Lightroom', 'Any PDF Reader'];
 
         $resolvedMin = $minPrice ?? match ($priceFilter) {
             '500_1500' => 500,
@@ -411,6 +411,7 @@ class StorefrontController extends Controller
                 'thumbnail_url' => $this->publicUrl($product->thumbnail_path),
                 'preview_type' => $product->preview_type,
                 'video_preview' => VideoPreviewService::toFrontendPayload($product->video_preview_url),
+                'live_preview_url' => $product->live_preview_url,
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
                     'type' => $item['type'] ?? 'image',
                     'url' => $this->publicUrl($item['path'] ?? null),
@@ -687,6 +688,7 @@ class StorefrontController extends Controller
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
             'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
+            'live_preview_url' => $p->live_preview_url,
             'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
             'tags' => array_slice($p->tags ?? [], 0, 3),
             'is_owned' => $isOwned,

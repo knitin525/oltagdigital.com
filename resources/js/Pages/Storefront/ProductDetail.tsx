@@ -4,8 +4,10 @@ import {
     CheckCircle2,
     Cpu,
     Download,
+    ExternalLink,
     FileArchive,
     Heart,
+    Monitor,
     Music,
     ShieldCheck,
     ShoppingBag,
@@ -38,6 +40,7 @@ interface ProductDetailData {
     thumbnail_url: string | null;
     preview_type: 'gallery' | 'audio' | 'video';
     video_preview?: VideoPreviewData | null;
+    live_preview_url?: string | null;
     preview_media: { type: 'image' | 'audio' | 'video'; url: string; label?: string | null }[];
     status: string;
     version: string;
@@ -297,6 +300,21 @@ function ProductDetailInner({
                                             />
                                         </button>
                                     ))}
+                                </div>
+                            )}
+
+                            {product.live_preview_url && (
+                                <div className="flex justify-center pt-1">
+                                    <a
+                                        href={product.live_preview_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-zinc-900 hover:bg-[#28A745] text-sm font-semibold text-white shadow-sm transition-colors"
+                                    >
+                                        <Monitor className="w-4 h-4" />
+                                        Live Preview
+                                        <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                                    </a>
                                 </div>
                             )}
                         </div>

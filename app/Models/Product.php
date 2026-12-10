@@ -32,6 +32,7 @@ class Product extends Model
         'thumbnail_path',
         'preview_type',
         'video_preview_url',
+        'live_preview_url',
         'preview_media',
         'status',
         'published_at',

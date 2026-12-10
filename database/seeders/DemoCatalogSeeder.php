@@ -23,6 +23,7 @@ class DemoCatalogSeeder extends Seeder
             ['name' => 'Audio Packs', 'slug' => 'audio-packs', 'description' => 'Royalty-free WAV loops, SFX, and creator stems.', 'sort_order' => 3],
             ['name' => 'E-Books & Guides', 'slug' => 'ebooks-guides', 'description' => 'Practical playbooks and workflows in PDF/EPUB.', 'sort_order' => 4],
             ['name' => 'Video & Presets', 'slug' => 'video-presets', 'description' => 'Motion graphics, LUTs, and Lightroom presets.', 'sort_order' => 5],
+            ['name' => 'Website Templates & Themes', 'slug' => 'website-templates-themes', 'description' => 'Responsive HTML, React, Tailwind, Laravel, and WordPress templates.', 'sort_order' => 6],
         ];
 
         $catMap = [];

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { Eye, FileArchive, FolderPlus, HardDrive, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
+import { Eye, ExternalLink, FileArchive, FolderPlus, HardDrive, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatBytes } from '@/lib/format';
 
@@ -24,6 +24,7 @@ interface ExistingProduct {
     thumbnail_url: string | null;
     preview_type: 'gallery' | 'audio' | 'video';
     video_preview_url?: string | null;
+    live_preview_url?: string | null;
     preview_media: { index: number; type: string; url: string | null; label?: string | null }[];
     status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
     scheduled_for: string | null;
@@ -103,6 +104,7 @@ function ProductFormInner({
         license_terms: string;
         preview_type: 'gallery' | 'audio' | 'video';
         video_preview_url: string;
+        live_preview_url: string;
         status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
         scheduled_for: string;
         is_featured: boolean;
@@ -134,6 +136,7 @@ function ProductFormInner({
         license_terms: product?.license_terms ?? '',
         preview_type: product?.preview_type ?? 'gallery',
         video_preview_url: product?.video_preview_url ?? '',
+        live_preview_url: product?.live_preview_url ?? '',
         status: product?.status ?? 'draft',
         scheduled_for: product?.scheduled_for ?? '',
         is_featured: product?.is_featured ?? false,
@@ -148,6 +151,7 @@ function ProductFormInner({
         google_drive_file_name: '',
     });
     const isAudio = data.product_type === 'audio_pack';
+    const isWebTemplate = data.product_type === 'website_template';
 
     const loadDriveFolders = async () => {
         setLoadingFolders(true);
@@ -367,11 +371,16 @@ function ProductFormInner({
                         <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h2 className="font-display font-bold text-lg text-zinc-900">
-                                    {isAudio ? 'Audio Format & Tags' : 'Format, Software & Tags'}
+                                    {isAudio ? 'Audio Format & Tags' : isWebTemplate ? 'Theme Format, Tech Stack & Tags' : 'Format, Software & Tags'}
                                 </h2>
                                 {isAudio && (
                                     <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#28A745] text-[11px] font-semibold">
                                         Simplified Audio Mode
+                                    </span>
+                                )}
+                                {isWebTemplate && (
+                                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#28A745] text-[11px] font-semibold">
+                                        Website Template &amp; Theme
                                     </span>
                                 )}
                             </div>
@@ -388,21 +397,31 @@ function ProductFormInner({
                                             setData((prev) => ({
                                                 ...prev,
                                                 product_type: nextType,
-                                                preview_type: nextType === 'audio_pack' ? 'audio' : prev.preview_type,
+                                                preview_type:
+                                                    nextType === 'audio_pack'
+                                                        ? 'audio'
+                                                        : nextType === 'website_template'
+                                                          ? 'gallery'
+                                                          : prev.preview_type,
                                                 is_free: nextType === 'audio_pack' ? true : prev.is_free,
                                                 price_inr: nextType === 'audio_pack' ? '0' : prev.price_inr,
                                                 sale_price_inr: nextType === 'audio_pack' ? '' : prev.sale_price_inr,
                                                 file_format:
                                                     nextType === 'audio_pack' &&
-                                                    (prev.file_format === 'PSD, PNG' || prev.file_format.trim() === '')
+                                                    (prev.file_format === 'PSD, PNG' || prev.file_format === 'HTML, CSS, JS' || prev.file_format.trim() === '')
                                                         ? 'MP3, WAV'
-                                                        : prev.file_format,
+                                                        : nextType === 'website_template' &&
+                                                            (prev.file_format === 'PSD, PNG' || prev.file_format === 'MP3, WAV' || prev.file_format.trim() === '')
+                                                          ? 'HTML, CSS, JS'
+                                                          : prev.file_format,
                                                 video_preview_url: nextType === 'audio_pack' ? '' : prev.video_preview_url,
+                                                live_preview_url: nextType === 'audio_pack' ? '' : prev.live_preview_url,
                                             }));
                                         }}
                                         className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
                                     >
                                         <option value="design_template">Design Template</option>
+                                        <option value="website_template">Website Template &amp; Theme</option>
                                         <option value="psd">PSD Mockup / File</option>
                                         <option value="vector">Vector Graphic</option>
                                         <option value="video_template">Video Template</option>
@@ -420,12 +439,15 @@ function ProductFormInner({
                                         required
                                         value={data.file_format}
                                         onChange={(e) => setData('file_format', e.target.value)}
-                                        placeholder={isAudio ? 'MP3, WAV' : 'SVG, AI, EPS'}
+                                        placeholder={isAudio ? 'MP3, WAV' : isWebTemplate ? 'HTML, CSS, JS' : 'SVG, AI, EPS'}
                                         className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
                                     />
-                                    {isAudio && (
+                                    {(isAudio || isWebTemplate) && (
                                         <div className="flex flex-wrap gap-1.5 mt-1.5">
-                                            {['MP3', 'WAV', 'MP3, WAV', 'OGG'].map((fmt) => (
+                                            {(isAudio
+                                                ? ['MP3', 'WAV', 'MP3, WAV', 'OGG']
+                                                : ['HTML, CSS, JS', 'React, Tailwind', 'Laravel', 'Next.js', 'WordPress']
+                                            ).map((fmt) => (
                                                 <button
                                                     key={fmt}
                                                     type="button"
@@ -479,7 +501,7 @@ function ProductFormInner({
                                                 type="text"
                                                 value={data.compatible_software}
                                                 onChange={(e) => setData('compatible_software', e.target.value)}
-                                                placeholder="Adobe Illustrator, Figma"
+                                                placeholder={isWebTemplate ? 'HTML5, Tailwind CSS, React, Laravel' : 'Adobe Illustrator, Figma'}
                                                 className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
                                             />
                                         </div>
@@ -599,38 +621,86 @@ function ProductFormInner({
                             </div>
 
                             {!isAudio && (
-                                <div>
-                                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                                        <label
-                                            htmlFor="video_preview_url"
-                                            className="block text-xs font-medium text-zinc-700"
-                                        >
-                                            Video Preview URL (Optional)
-                                        </label>
-                                        {data.video_preview_url && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setData('video_preview_url', '')}
-                                                className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                                <div className={`space-y-4 ${isWebTemplate ? 'rounded-xl bg-emerald-50/40 border border-emerald-200/80 p-4' : ''}`}>
+                                    <div>
+                                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                                            <label
+                                                htmlFor="live_preview_url"
+                                                className="block text-xs font-semibold text-zinc-800"
                                             >
-                                                Remove preview URL
-                                            </button>
+                                                Live Preview URL {isWebTemplate ? '(Recommended for Website Themes)' : '(Optional)'}
+                                            </label>
+                                            <div className="flex items-center gap-3">
+                                                {data.live_preview_url && /^https?:\/\//i.test(data.live_preview_url.trim()) && (
+                                                    <a
+                                                        href={data.live_preview_url.trim()}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#28A745] hover:underline"
+                                                    >
+                                                        Test link <ExternalLink className="w-3 h-3" />
+                                                    </a>
+                                                )}
+                                                {data.live_preview_url && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setData('live_preview_url', '')}
+                                                        className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                                                    >
+                                                        Clear
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <input
+                                            id="live_preview_url"
+                                            type="url"
+                                            value={data.live_preview_url}
+                                            onChange={(e) => setData('live_preview_url', e.target.value)}
+                                            placeholder="https://demo.oltagdigital.com/template-preview"
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
+                                        />
+                                        <p className="mt-1 text-[11px] text-zinc-500">
+                                            Adds a &ldquo;Live Preview&rdquo; button on the product card and detail page that opens your live demo site in a new tab.
+                                        </p>
+                                        {errors.live_preview_url && (
+                                            <p className="mt-1 text-xs text-rose-600">{errors.live_preview_url}</p>
                                         )}
                                     </div>
-                                    <input
-                                        id="video_preview_url"
-                                        type="url"
-                                        value={data.video_preview_url}
-                                        onChange={(e) => setData('video_preview_url', e.target.value)}
-                                        placeholder="https://www.youtube.com/watch?v=... or https://cdn.example.com/preview.mp4"
-                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
-                                    />
-                                    <p className="mt-1 text-[11px] text-zinc-500">
-                                        Public preview only (separate from paid download files). Accepts HTTPS YouTube links (watch, youtu.be, Shorts) or direct HTTPS .mp4 URLs. Streamed directly from the external provider.
-                                    </p>
-                                    {errors.video_preview_url && (
-                                        <p className="mt-1 text-xs text-rose-600">{errors.video_preview_url}</p>
-                                    )}
+
+                                    <div>
+                                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                                            <label
+                                                htmlFor="video_preview_url"
+                                                className="block text-xs font-medium text-zinc-700"
+                                            >
+                                                Video Preview URL (Optional)
+                                            </label>
+                                            {data.video_preview_url && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setData('video_preview_url', '')}
+                                                    className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                                                >
+                                                    Remove preview URL
+                                                </button>
+                                            )}
+                                        </div>
+                                        <input
+                                            id="video_preview_url"
+                                            type="url"
+                                            value={data.video_preview_url}
+                                            onChange={(e) => setData('video_preview_url', e.target.value)}
+                                            placeholder="https://www.youtube.com/watch?v=... or https://cdn.example.com/preview.mp4"
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
+                                        />
+                                        <p className="mt-1 text-[11px] text-zinc-500">
+                                            Public preview only (separate from paid download files). Accepts HTTPS YouTube links (watch, youtu.be, Shorts) or direct HTTPS .mp4 URLs. Streamed directly from the external provider.
+                                        </p>
+                                        {errors.video_preview_url && (
+                                            <p className="mt-1 text-xs text-rose-600">{errors.video_preview_url}</p>
+                                        )}
+                                    </div>
                                 </div>
                             )}
 

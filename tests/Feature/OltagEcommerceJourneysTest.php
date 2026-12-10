@@ -476,6 +476,44 @@ class OltagEcommerceJourneysTest extends TestCase
             );
     }
 
+    public function test_website_template_live_preview_url_can_be_saved_and_viewed_on_explore_and_product_page(): void
+    {
+        $webCategory = Category::create([
+            'name' => 'Website Templates & Themes',
+            'slug' => 'website-templates-themes',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->admin)->post('/admin/products', [
+            'title' => 'Metronic Admin Theme',
+            'slug' => 'metronic-admin-theme',
+            'category_id' => $webCategory->id,
+            'short_description' => 'Responsive SaaS & admin dashboard theme',
+            'full_description' => 'Built with Tailwind CSS, React, and Laravel.',
+            'product_type' => 'website_template',
+            'file_format' => 'HTML, CSS, JS',
+            'price_inr' => '1499',
+            'license_type' => 'commercial',
+            'preview_type' => 'gallery',
+            'live_preview_url' => 'https://demo.oltagdigital.com/metronic',
+            'status' => 'published',
+        ])->assertRedirect();
+
+        $this->get('/explore?category=website-templates-themes')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.title', 'Metronic Admin Theme')
+                ->where('products.data.0.live_preview_url', 'https://demo.oltagdigital.com/metronic')
+            );
+
+        $this->get('/products/metronic-admin-theme')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('product.live_preview_url', 'https://demo.oltagdigital.com/metronic')
+            );
+    }
+
     private function createPublishedProduct(string $title, int $pricePaise): Product
     {
         $slug = str()->slug($title);

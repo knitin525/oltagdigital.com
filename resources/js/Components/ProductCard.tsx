@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Heart, Music, Play, Sparkles } from 'lucide-react';
+import { ExternalLink, Heart, Music, Play, Sparkles } from 'lucide-react';
 import ThumbnailVideoPreview from '@/Components/ThumbnailVideoPreview';
 import { useCurrency } from '@/lib/currency';
 import type { ProductCardData, SharedProps } from '@/types';
@@ -120,9 +120,22 @@ export default function ProductCard({ product }: Props) {
                             </span>
                         )}
                     </div>
-                    <span className="text-xs sm:text-sm font-semibold text-[#28A745] group-hover:translate-x-0.5 transition-transform">
-                        Preview →
-                    </span>
+                    {product.live_preview_url ? (
+                        <a
+                            href={product.live_preview_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-zinc-300 hover:border-[#28A745] hover:text-[#28A745] text-xs font-semibold text-zinc-800 transition-colors"
+                        >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Live Preview
+                        </a>
+                    ) : (
+                        <span className="text-xs sm:text-sm font-semibold text-[#28A745] group-hover:translate-x-0.5 transition-transform">
+                            Preview →
+                        </span>
+                    )}
                 </div>
             </div>
         </Link>
