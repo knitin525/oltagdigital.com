@@ -13,6 +13,7 @@ export default function ProductCard({ product }: Props) {
     const { auth, wishlistProductIds } = usePage<SharedProps>().props;
     const { formatPrice } = useCurrency();
     const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+    const [isCardHovered, setIsCardHovered] = useState(false);
     const isWishlisted = wishlistProductIds.includes(product.id);
     const hasDiscount =
         !product.is_free &&
@@ -32,6 +33,8 @@ export default function ProductCard({ product }: Props) {
     return (
         <Link
             href={`/products/${product.slug}`}
+            onMouseEnter={() => setIsCardHovered(true)}
+            onMouseLeave={() => setIsCardHovered(false)}
             className="group flex flex-col rounded-2xl bg-white border border-zinc-200 hover:border-[#28A745] overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-zinc-200/70"
         >
             <div className="relative aspect-[4/3] bg-zinc-100 overflow-hidden">
@@ -39,6 +42,8 @@ export default function ProductCard({ product }: Props) {
                     thumbnailUrl={product.thumbnail_url}
                     title={product.title}
                     videoPreview={product.video_preview}
+                    hoverToPlay
+                    isCardHovered={isCardHovered}
                     imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     onPlayingChange={setIsPreviewPlaying}
                     fallback={

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Play, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Play, VolumeX, X } from 'lucide-react';
 import type { VideoPreviewData } from '@/types';
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
     imgClassName?: string;
     fallback?: React.ReactNode;
     onPlayingChange?: (playing: boolean) => void;
+    hoverToPlay?: boolean;
+    isCardHovered?: boolean;
 }
 
 export default function ThumbnailVideoPreview({
@@ -18,13 +20,26 @@ export default function ThumbnailVideoPreview({
     imgClassName = 'w-full h-full object-cover',
     fallback,
     onPlayingChange,
+    hoverToPlay = false,
+    isCardHovered,
 }: Props) {
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isMutedPreview, setIsMutedPreview] = useState(false);
     const [hasError, setHasError] = useState(false);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
+    const hoverTimerRef = useRef<number | null>(null);
+
+    const clearHoverTimer = () => {
+        if (hoverTimerRef.current !== null) {
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = null;
+        }
+    };
 
     const handlePlaybackError = () => {
+        clearHoverTimer();
         setIsPlaying(false);
+        setIsMutedPreview(false);
         setHasError(true);
         onPlayingChange?.(false);
     };
@@ -32,17 +47,50 @@ export default function ThumbnailVideoPreview({
     const startPlaying = (e: React.MouseEvent | React.KeyboardEvent) => {
         e.preventDefault();
         e.stopPropagation();
+        clearHoverTimer();
         setHasError(false);
+        setIsMutedPreview(false);
         setIsPlaying(true);
         onPlayingChange?.(true);
     };
 
-    const stopPlaying = (e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
+    const stopPlaying = (e?: React.MouseEvent) => {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        clearHoverTimer();
         setIsPlaying(false);
+        setIsMutedPreview(false);
         onPlayingChange?.(false);
     };
+
+    useEffect(() => {
+        if (!hoverToPlay || !videoPreview || isCardHovered === undefined) {
+            return;
+        }
+
+        clearHoverTimer();
+
+        if (isCardHovered) {
+            hoverTimerRef.current = window.setTimeout(() => {
+                setHasError(false);
+                setIsMutedPreview(true);
+                setIsPlaying(true);
+                onPlayingChange?.(true);
+            }, 90);
+        } else {
+            setIsPlaying(false);
+            setIsMutedPreview(false);
+            onPlayingChange?.(false);
+        }
+
+        return clearHoverTimer;
+    }, [hoverToPlay, isCardHovered, videoPreview]);
+
+    useEffect(() => {
+        return clearHoverTimer;
+    }, []);
 
     useEffect(() => {
         if (!isPlaying || videoPreview?.provider !== 'youtube') {
@@ -74,22 +122,74 @@ export default function ThumbnailVideoPreview({
         return () => window.removeEventListener('message', handleMessage);
     }, [isPlaying, videoPreview?.provider]);
 
+    const effectiveYoutubeUrl = useMemo(() => {
+        if (videoPreview?.provider !== 'youtube' || !videoPreview.embed_url) {
+            return undefined;
+        }
+
+        if (!isMutedPreview) {
+            return videoPreview.embed_url;
+        }
+
+        try {
+            const url = new URL(videoPreview.embed_url);
+            url.searchParams.set('autoplay', '1');
+            url.searchParams.set('mute', '1');
+            url.searchParams.set('controls', '0');
+            url.searchParams.set('modestbranding', '1');
+            url.searchParams.set('playsinline', '1');
+            if (videoPreview.video_id) {
+                url.searchParams.set('loop', '1');
+                url.searchParams.set('playlist', videoPreview.video_id);
+            }
+            return url.toString();
+        } catch {
+            return `${videoPreview.embed_url}&mute=1&controls=0`;
+        }
+    }, [videoPreview, isMutedPreview]);
+
+    const handleContainerMouseEnter = () => {
+        if (!hoverToPlay || !videoPreview || isCardHovered !== undefined) {
+            return;
+        }
+        clearHoverTimer();
+        hoverTimerRef.current = window.setTimeout(() => {
+            setHasError(false);
+            setIsMutedPreview(true);
+            setIsPlaying(true);
+            onPlayingChange?.(true);
+        }, 90);
+    };
+
+    const handleContainerMouseLeave = () => {
+        if (!hoverToPlay || isCardHovered !== undefined) {
+            return;
+        }
+        stopPlaying();
+    };
+
     if (isPlaying && videoPreview) {
         return (
             <div
+                onMouseEnter={handleContainerMouseEnter}
+                onMouseLeave={handleContainerMouseLeave}
                 className="relative w-full h-full bg-black"
-                onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                }}
+                onClick={
+                    isMutedPreview
+                        ? undefined
+                        : (e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                          }
+                }
             >
-                {videoPreview.provider === 'youtube' && videoPreview.embed_url ? (
+                {videoPreview.provider === 'youtube' && effectiveYoutubeUrl ? (
                     <iframe
                         ref={iframeRef}
-                        src={videoPreview.embed_url}
+                        src={effectiveYoutubeUrl}
                         title={`${title} video preview`}
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                        allowFullScreen
+                        allowFullScreen={!isMutedPreview}
                         onLoad={() => {
                             try {
                                 iframeRef.current?.contentWindow?.postMessage(
@@ -101,35 +201,51 @@ export default function ThumbnailVideoPreview({
                             }
                         }}
                         onError={handlePlaybackError}
-                        className="w-full h-full border-0 bg-black"
+                        className={`w-full h-full border-0 bg-black ${
+                            isMutedPreview ? 'pointer-events-none' : ''
+                        }`}
                     />
                 ) : videoPreview.provider === 'mp4' && videoPreview.src ? (
                     <video
                         src={videoPreview.src}
                         poster={thumbnailUrl ?? undefined}
-                        controls
+                        controls={!isMutedPreview}
+                        muted={isMutedPreview}
+                        loop={isMutedPreview}
                         autoPlay
                         playsInline
                         preload="metadata"
                         onError={handlePlaybackError}
-                        className="w-full h-full object-cover bg-black"
+                        className={`w-full h-full object-cover bg-black ${
+                            isMutedPreview ? 'pointer-events-none' : ''
+                        }`}
                     />
                 ) : null}
 
-                <button
-                    type="button"
-                    onClick={stopPlaying}
-                    aria-label="Close video preview"
-                    className="absolute top-2.5 left-2.5 z-20 p-1.5 rounded-full bg-zinc-950/75 hover:bg-zinc-900 text-white shadow-md backdrop-blur-sm transition-colors"
-                >
-                    <X className="w-3.5 h-3.5" />
-                </button>
+                {isMutedPreview ? (
+                    <span className="absolute bottom-2.5 right-2.5 z-20 px-2 py-1 rounded-full bg-zinc-950/75 text-white text-[10px] font-medium inline-flex items-center gap-1 backdrop-blur-sm pointer-events-none">
+                        <VolumeX className="w-3 h-3" /> Muted
+                    </span>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={stopPlaying}
+                        aria-label="Close video preview"
+                        className="absolute top-2.5 left-2.5 z-20 p-1.5 rounded-full bg-zinc-950/75 hover:bg-zinc-900 text-white shadow-md backdrop-blur-sm transition-colors"
+                    >
+                        <X className="w-3.5 h-3.5" />
+                    </button>
+                )}
             </div>
         );
     }
 
     return (
-        <>
+        <div
+            onMouseEnter={handleContainerMouseEnter}
+            onMouseLeave={handleContainerMouseLeave}
+            className="relative w-full h-full"
+        >
             {thumbnailUrl ? (
                 <img
                     src={thumbnailUrl}
@@ -164,6 +280,6 @@ export default function ThumbnailVideoPreview({
                     </span>
                 </div>
             )}
-        </>
+        </div>
     );
 }
