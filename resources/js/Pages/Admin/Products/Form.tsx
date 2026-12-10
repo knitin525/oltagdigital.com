@@ -82,6 +82,7 @@ function ProductFormInner({
     const [folderMessage, setFolderMessage] = useState<string | null>(null);
     const [loadingDrive, setLoadingDrive] = useState(false);
     const [driveError, setDriveError] = useState<string | null>(null);
+    const [fileInputKey, setFileInputKey] = useState(0);
 
     const { data, setData, post, processing, progress, errors } = useForm<{
         _method?: string;
@@ -230,7 +231,21 @@ function ProductFormInner({
             data.status = overrideStatus;
         }
         const url = isEdit ? `/admin/products/${product!.id}` : '/admin/products';
-        post(url, { forceFormData: true });
+        post(url, {
+            forceFormData: true,
+            onSuccess: () => {
+                setData((prev) => ({
+                    ...prev,
+                    thumbnail: null,
+                    preview_files: [],
+                    download_files: [],
+                    replace_existing_files: false,
+                    google_drive_file_input: '',
+                    google_drive_file_name: '',
+                }));
+                setFileInputKey((k) => k + 1);
+            },
+        });
     };
 
     const errorList = Object.entries(errors);
@@ -450,6 +465,7 @@ function ProductFormInner({
                                         Thumbnail Image (Public)
                                     </label>
                                     <input
+                                        key={`thumb-${fileInputKey}`}
                                         type="file"
                                         accept="image/*"
                                         onChange={(e) => setData('thumbnail', e.target.files?.[0] ?? null)}
@@ -487,6 +503,7 @@ function ProductFormInner({
                                     Upload Preview Media (Images, MP3/WAV audio samples, or MP4 video)
                                 </label>
                                 <input
+                                    key={`preview-${fileInputKey}`}
                                     type="file"
                                     multiple
                                     accept="image/*,audio/*,video/*"
@@ -571,6 +588,7 @@ function ProductFormInner({
                                     )}
                                 </div>
                                 <input
+                                    key={`download-${fileInputKey}`}
                                     type="file"
                                     multiple
                                     onChange={(e) => setData('download_files', Array.from(e.target.files || []))}
