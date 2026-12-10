@@ -309,7 +309,7 @@ class GoogleDriveIntegrationTest extends TestCase
         $this->assertEquals('1CustomFolderFile555', $record->external_file_id);
     }
 
-    public function test_list_folders_extracts_folder_id_from_url_and_recovers_from_dot_or_404(): void
+    public function test_list_folders_extracts_folder_id_from_url(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
@@ -326,6 +326,13 @@ class GoogleDriveIntegrationTest extends TestCase
         $this->actingAs($admin)->getJson('/admin/google-drive/folders')
             ->assertOk()
             ->assertJsonPath('folders.0.name', 'Design Templates');
+    }
+
+    public function test_list_folders_recovers_from_dot_folder_id(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
 
         // 2. Invalid "." in GOOGLE_DRIVE_FOLDER_ID falls back to "oltag assets"
         config(['services.google_drive.folder_id' => '.']);
@@ -343,6 +350,13 @@ class GoogleDriveIntegrationTest extends TestCase
         $this->actingAs($admin)->getJson('/admin/google-drive/folders')
             ->assertOk()
             ->assertJsonPath('folders.0.name', 'Music');
+    }
+
+    public function test_list_folders_recovers_from_404_folder_id(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
 
         // 3. 404 on configured folder ID falls back to "oltag assets"
         config(['services.google_drive.folder_id' => 'folder_MissingOld123']);
