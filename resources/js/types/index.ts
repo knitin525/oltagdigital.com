@@ -39,6 +39,10 @@ export interface ProductCardData {
     is_demo?: boolean;
     preview_type?: 'gallery' | 'audio' | 'video';
     video_preview?: VideoPreviewData | null;
+    audio_preview_url?: string | null;
+    tags?: string[];
+    is_owned?: boolean;
+    download_url?: string | null;
     thumbnail_url: string | null;
     category: {
         id: number;

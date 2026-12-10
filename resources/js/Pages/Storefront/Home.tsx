@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import AudioTrackList from '@/Components/AudioTrackList';
 import { useCurrency } from '@/lib/currency';
 import type { BundleCardData, Category, ProductCardData } from '@/types';
 
@@ -34,6 +35,7 @@ interface Props {
     categories: Category[];
     featuredProducts: ProductCardData[];
     newArrivals: ProductCardData[];
+    audioTracks?: ProductCardData[];
     featuredBundles: BundleCardData[];
     collections: {
         id: number;
@@ -71,6 +73,7 @@ export default function Home({
     categories,
     featuredProducts,
     newArrivals,
+    audioTracks = [],
     featuredBundles,
     collections,
 }: Props) {
@@ -341,7 +344,7 @@ export default function Home({
                             </Link>
 
                             <Link
-                                href="/explore?category=audio-packs"
+                                href="/audio"
                                 className="group bg-[#FFD600] hover:bg-[#FACC15] rounded-tl-2xl rounded-tr-[84px] rounded-bl-2xl rounded-br-2xl p-5 flex flex-col items-center justify-center gap-3 text-zinc-900 transition-transform hover:-translate-y-0.5 shadow-sm"
                             >
                                 <Music className="w-12 h-12 stroke-[1.75]" />
@@ -515,6 +518,29 @@ export default function Home({
                             <ProductCard key={p.id} product={p} />
                         ))}
                     </div>
+                </section>
+            )}
+
+            {audioTracks.length > 0 && (
+                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+                    <div className="flex items-end justify-between gap-4 mb-6">
+                        <div>
+                            <h2 className="font-display font-extrabold text-2xl text-zinc-900 flex items-center gap-2">
+                                <Music className="w-6 h-6 text-[#28A745]" />
+                                Royalty-Free Audio &amp; Sound Effects
+                            </h2>
+                            <p className="text-sm text-zinc-600 mt-1">
+                                Preview waveform tracks instantly and download WAV/MP3 packs in one click.
+                            </p>
+                        </div>
+                        <Link
+                            href="/audio"
+                            className="inline-flex items-center gap-1 text-sm font-semibold text-[#28A745] hover:underline shrink-0"
+                        >
+                            View all audio <ArrowRight className="w-4 h-4" />
+                        </Link>
+                    </div>
+                    <AudioTrackList tracks={audioTracks} />
                 </section>
             )}
 

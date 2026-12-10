@@ -3,6 +3,7 @@ import { Head, router } from '@inertiajs/react';
 import { Cpu, FileType, Filter, Folder, Search, SlidersHorizontal, X } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import AudioTrackList from '@/Components/AudioTrackList';
 import PriceRangeSlider from '@/Components/PriceRangeSlider';
 import type { Category, ProductCardData } from '@/types';
 
@@ -285,11 +286,17 @@ export default function Explore({ products, categories, formats, softwares, pric
                             </div>
                         ) : (
                             <>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                                    {products.data.map((p) => (
-                                        <ProductCard key={p.id} product={p} />
-                                    ))}
-                                </div>
+                                {filters.category === 'audio-packs' ||
+                                (products.data.length > 0 &&
+                                    products.data.every((p) => p.product_type === 'audio_pack')) ? (
+                                    <AudioTrackList tracks={products.data} />
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                                        {products.data.map((p) => (
+                                            <ProductCard key={p.id} product={p} />
+                                        ))}
+                                    </div>
+                                )}
 
                                 {products.links.length > 3 && (
                                     <div className="mt-8 flex flex-wrap justify-center gap-2">

@@ -23,8 +23,13 @@ use Inertia\Response;
 
 class StorefrontController extends Controller
 {
-    public function home(): Response
+    public function home(Request $request): Response
     {
+        $user = $request->user();
+        $ownedIds = $user
+            ? $user->entitlements()->active()->pluck('product_id')->all()
+            : [];
+
         $categories = Category::query()
             ->active()
             ->withCount(['products' => fn ($q) => $q->published()])
@@ -33,19 +38,32 @@ class StorefrontController extends Controller
         $featuredProducts = Product::query()
             ->published()
             ->where('is_featured', true)
-            ->with(['category:id,name,slug'])
+            ->with(['category:id,name,slug', 'activeFiles'])
             ->latest('published_at')
             ->take(8)
             ->get()
-            ->map(fn (Product $p) => $this->serializeProductCard($p));
+            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
 
         $newArrivals = Product::query()
             ->published()
-            ->with(['category:id,name,slug'])
+            ->with(['category:id,name,slug', 'activeFiles'])
             ->latest('published_at')
             ->take(8)
             ->get()
-            ->map(fn (Product $p) => $this->serializeProductCard($p));
+            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
+
+        $audioTracks = Product::query()
+            ->published()
+            ->where(function ($q) {
+                $q->where('product_type', 'audio_pack')
+                    ->orWhere('preview_type', 'audio')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('slug', 'audio-packs'));
+            })
+            ->with(['category:id,name,slug', 'activeFiles'])
+            ->latest('published_at')
+            ->take(6)
+            ->get()
+            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
 
         $featuredBundles = Bundle::query()
             ->published()
@@ -59,20 +77,21 @@ class StorefrontController extends Controller
         $collections = HomepageCollection::query()
             ->where('is_active', true)
             ->orderBy('sort_order')
-            ->with(['products' => fn ($q) => $q->published()->with('category:id,name,slug')->take(4)])
+            ->with(['products' => fn ($q) => $q->published()->with(['category:id,name,slug', 'activeFiles'])->take(4)])
             ->get()
             ->map(fn (HomepageCollection $c) => [
                 'id' => $c->id,
                 'title' => $c->title,
                 'slug' => $c->slug,
                 'subtitle' => $c->subtitle,
-                'products' => $c->products->map(fn (Product $p) => $this->serializeProductCard($p)),
+                'products' => $c->products->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds)),
             ]);
 
         return Inertia::render('Storefront/Home', [
             'categories' => $categories,
             'featuredProducts' => $featuredProducts,
             'newArrivals' => $newArrivals,
+            'audioTracks' => $audioTracks,
             'featuredBundles' => $featuredBundles,
             'collections' => $collections,
         ]);
@@ -116,9 +135,14 @@ class StorefrontController extends Controller
             [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
         }
 
+        $user = $request->user();
+        $ownedIds = $user
+            ? $user->entitlements()->active()->pluck('product_id')->all()
+            : [];
+
         $query = Product::query()
             ->published()
-            ->with(['category:id,name,slug']);
+            ->with(['category:id,name,slug', 'activeFiles']);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -172,7 +196,7 @@ class StorefrontController extends Controller
         };
 
         $products = $query->paginate(16)->withQueryString()->through(
-            fn (Product $p) => $this->serializeProductCard($p)
+            fn (Product $p) => $this->serializeProductCard($p, $ownedIds)
         );
 
         $categories = Category::query()
@@ -215,6 +239,71 @@ class StorefrontController extends Controller
                 'format' => $format,
                 'software' => $software,
                 'sort' => $sort,
+            ],
+        ]);
+    }
+
+    public function audio(Request $request): Response
+    {
+        $search = trim((string) $request->query('q', ''));
+        $tag = trim((string) $request->query('tag', ''));
+        $price = trim((string) $request->query('price', ''));
+        $user = $request->user();
+        $ownedIds = $user
+            ? $user->entitlements()->active()->pluck('product_id')->all()
+            : [];
+
+        $baseQuery = Product::query()
+            ->published()
+            ->where(function ($q) {
+                $q->where('product_type', 'audio_pack')
+                    ->orWhere('preview_type', 'audio')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('slug', 'audio-packs'));
+            });
+
+        $availableTags = (clone $baseQuery)
+            ->pluck('tags')
+            ->flatten()
+            ->map(fn ($t) => trim((string) $t))
+            ->filter()
+            ->unique()
+            ->take(12)
+            ->values()
+            ->all();
+
+        $query = (clone $baseQuery)->with(['category:id,name,slug', 'activeFiles']);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('short_description', 'like', "%{$search}%")
+                    ->orWhere('file_format', 'like', "%{$search}%")
+                    ->orWhere('tags', 'like', "%{$search}%");
+            });
+        }
+
+        if ($tag !== '') {
+            $query->where('tags', 'like', "%{$tag}%");
+        }
+
+        if ($price === 'free') {
+            $query->where('is_free', true);
+        }
+
+        $tracks = $query
+            ->latest('published_at')
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString()
+            ->through(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
+
+        return Inertia::render('Storefront/Audio', [
+            'tracks' => $tracks,
+            'availableTags' => $availableTags,
+            'filters' => [
+                'q' => $search,
+                'tag' => $tag,
+                'price' => $price,
             ],
         ]);
     }
@@ -545,8 +634,14 @@ class StorefrontController extends Controller
         return back()->with('success', 'Your query has been sent! We have emailed a confirmation and will reply soon.');
     }
 
-    private function serializeProductCard(Product $p): array
+    private function serializeProductCard(Product $p, array $ownedProductIds = []): array
     {
+        $audioPreview = collect($p->preview_media ?? [])->first(
+            fn ($item) => ($item['type'] ?? '') === 'audio' && ! empty($item['path'])
+        );
+        $isOwned = in_array($p->id, $ownedProductIds, true);
+        $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
+
         return [
             'id' => $p->id,
             'title' => $p->title,
@@ -562,6 +657,16 @@ class StorefrontController extends Controller
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
             'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
+            'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
+            'tags' => array_slice($p->tags ?? [], 0, 3),
+            'is_owned' => $isOwned,
+            'download_url' => ($isOwned && $firstFile)
+                ? URL::temporarySignedRoute(
+                    'downloads.file',
+                    now()->addMinutes(30),
+                    ['product' => $p->id, 'file' => $firstFile->id]
+                )
+                : null,
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             'category' => $p->category ? [
                 'id' => $p->category->id,

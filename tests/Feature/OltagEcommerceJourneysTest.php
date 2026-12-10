@@ -410,6 +410,51 @@ class OltagEcommerceJourneysTest extends TestCase
             );
     }
 
+    public function test_audio_page_and_home_audio_section_expose_audio_tracks_with_preview_and_tags(): void
+    {
+        $audioCat = Category::create(['name' => 'Audio Packs', 'slug' => 'audio-packs']);
+        Product::create([
+            'category_id' => $audioCat->id,
+            'title' => 'Rain Sound Effect',
+            'slug' => 'rain-sound-effect',
+            'short_description' => 'Loopable rain ambience',
+            'full_description' => 'Clean stereo rain recording',
+            'product_type' => 'audio_pack',
+            'file_format' => 'WAV, MP3',
+            'tags' => ['sfx', 'nature', 'rain'],
+            'price_paise' => 0,
+            'is_free' => true,
+            'license_type' => 'commercial',
+            'preview_type' => 'audio',
+            'preview_media' => [
+                ['type' => 'audio', 'path' => 'previews/demo/rain.wav', 'label' => 'Rain Preview'],
+            ],
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $this->get('/audio')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Storefront/Audio')
+                ->has('tracks.data', 1)
+                ->where('tracks.data.0.title', 'Rain Sound Effect')
+                ->where('tracks.data.0.audio_preview_url', '/storage/previews/demo/rain.wav')
+                ->where('tracks.data.0.tags', ['sfx', 'nature', 'rain'])
+            );
+
+        $this->get('/audio?tag=nature&price=free')
+            ->assertOk()
+            ->assertSee('Rain Sound Effect');
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('audioTracks', 1)
+                ->where('audioTracks.0.title', 'Rain Sound Effect')
+            );
+    }
+
     private function createPublishedProduct(string $title, int $pricePaise): Product
     {
         $slug = str()->slug($title);

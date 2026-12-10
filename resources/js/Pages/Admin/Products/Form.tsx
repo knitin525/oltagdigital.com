@@ -147,6 +147,7 @@ function ProductFormInner({
         google_drive_file_input: '',
         google_drive_file_name: '',
     });
+    const isAudio = data.product_type === 'audio_pack';
 
     const loadDriveFolders = async () => {
         setLoadingFolders(true);
@@ -364,9 +365,16 @@ function ProductFormInner({
                         </div>
 
                         <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
-                            <h2 className="font-display font-bold text-lg text-zinc-900">
-                                Format, Software & Tags
-                            </h2>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="font-display font-bold text-lg text-zinc-900">
+                                    {isAudio ? 'Audio Format & Tags' : 'Format, Software & Tags'}
+                                </h2>
+                                {isAudio && (
+                                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#28A745] text-[11px] font-semibold">
+                                        Simplified Audio Mode
+                                    </span>
+                                )}
+                            </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div>
@@ -375,14 +383,27 @@ function ProductFormInner({
                                     </label>
                                     <select
                                         value={data.product_type}
-                                        onChange={(e) => setData('product_type', e.target.value)}
+                                        onChange={(e) => {
+                                            const nextType = e.target.value;
+                                            setData((prev) => ({
+                                                ...prev,
+                                                product_type: nextType,
+                                                preview_type: nextType === 'audio_pack' ? 'audio' : prev.preview_type,
+                                                file_format:
+                                                    nextType === 'audio_pack' &&
+                                                    (prev.file_format === 'PSD, PNG' || prev.file_format.trim() === '')
+                                                        ? 'MP3, WAV'
+                                                        : prev.file_format,
+                                                video_preview_url: nextType === 'audio_pack' ? '' : prev.video_preview_url,
+                                            }));
+                                        }}
                                         className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
                                     >
                                         <option value="design_template">Design Template</option>
                                         <option value="psd">PSD Mockup / File</option>
                                         <option value="vector">Vector Graphic</option>
                                         <option value="video_template">Video Template</option>
-                                        <option value="audio_pack">Audio Pack</option>
+                                        <option value="audio_pack">Audio / Sound Effect</option>
                                         <option value="preset">Preset / LUT</option>
                                         <option value="ebook">E-Book / Guide</option>
                                     </select>
@@ -396,9 +417,27 @@ function ProductFormInner({
                                         required
                                         value={data.file_format}
                                         onChange={(e) => setData('file_format', e.target.value)}
-                                        placeholder="SVG, AI, EPS"
+                                        placeholder={isAudio ? 'MP3, WAV' : 'SVG, AI, EPS'}
                                         className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
                                     />
+                                    {isAudio && (
+                                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                            {['MP3', 'WAV', 'MP3, WAV', 'OGG'].map((fmt) => (
+                                                <button
+                                                    key={fmt}
+                                                    type="button"
+                                                    onClick={() => setData('file_format', fmt)}
+                                                    className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                                                        data.file_format === fmt
+                                                            ? 'bg-[#28A745] border-[#28A745] text-white'
+                                                            : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                                                    }`}
+                                                >
+                                                    {fmt}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                                 <div>
                                     <label className="block text-xs font-medium text-zinc-700 mb-1.5">
@@ -413,56 +452,73 @@ function ProductFormInner({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {isAudio ? (
                                 <div>
                                     <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                        Compatible Software (comma-separated)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={data.compatible_software}
-                                        onChange={(e) => setData('compatible_software', e.target.value)}
-                                        placeholder="Adobe Illustrator, Figma"
-                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                        Tags (comma-separated)
+                                        Audio Tags (comma-separated, shown as filter chips)
                                     </label>
                                     <input
                                         type="text"
                                         value={data.tags}
                                         onChange={(e) => setData('tags', e.target.value)}
-                                        placeholder="minimal, branding, social"
+                                        placeholder="sfx, music, guitar, cinematic, loop"
                                         className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
                                     />
                                 </div>
-                            </div>
+                            ) : (
+                                <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                                Compatible Software (comma-separated)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={data.compatible_software}
+                                                onChange={(e) => setData('compatible_software', e.target.value)}
+                                                placeholder="Adobe Illustrator, Figma"
+                                                className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                                Tags (comma-separated)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={data.tags}
+                                                onChange={(e) => setData('tags', e.target.value)}
+                                                placeholder="minimal, branding, social"
+                                                className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                            />
+                                        </div>
+                                    </div>
 
-                            <div>
-                                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                    Software Requirements Note
-                                </label>
-                                <input
-                                    type="text"
-                                    value={data.software_requirements}
-                                    onChange={(e) => setData('software_requirements', e.target.value)}
-                                    placeholder="Requires Adobe Photoshop CC 2020 or newer."
-                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
-                                />
-                            </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                            Software Requirements Note
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={data.software_requirements}
+                                            onChange={(e) => setData('software_requirements', e.target.value)}
+                                            placeholder="Requires Adobe Photoshop CC 2020 or newer."
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3.5 py-2.5 text-sm text-zinc-900"
+                                        />
+                                    </div>
+                                </>
+                            )}
                         </div>
 
                         <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-5">
                             <h2 className="font-display font-bold text-lg text-zinc-900">
-                                Previews & Private Downloadable Files
+                                {isAudio ? 'Audio Files & Cover Art' : 'Previews & Private Downloadable Files'}
                             </h2>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className={`grid grid-cols-1 ${isAudio ? '' : 'sm:grid-cols-2'} gap-4`}>
                                 <div>
                                     <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                        Thumbnail Image (Public)
+                                        {isAudio ? 'Cover Image (Optional)' : 'Thumbnail Image (Public)'}
                                     </label>
                                     <input
                                         key={`thumb-${fileInputKey}`}
@@ -480,33 +536,37 @@ function ProductFormInner({
                                     )}
                                 </div>
 
-                                <div>
-                                    <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                        Primary Preview Type
-                                    </label>
-                                    <select
-                                        value={data.preview_type}
-                                        onChange={(e) =>
-                                            setData('preview_type', e.target.value as ExistingProduct['preview_type'])
-                                        }
-                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
-                                    >
-                                        <option value="gallery">Image Gallery</option>
-                                        <option value="audio">Audio Sample Player</option>
-                                        <option value="video">Video Preview Player</option>
-                                    </select>
-                                </div>
+                                {!isAudio && (
+                                    <div>
+                                        <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                                            Primary Preview Type
+                                        </label>
+                                        <select
+                                            value={data.preview_type}
+                                            onChange={(e) =>
+                                                setData('preview_type', e.target.value as ExistingProduct['preview_type'])
+                                            }
+                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900"
+                                        >
+                                            <option value="gallery">Image Gallery</option>
+                                            <option value="audio">Audio Sample Player</option>
+                                            <option value="video">Video Preview Player</option>
+                                        </select>
+                                    </div>
+                                )}
                             </div>
 
                             <div>
                                 <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                                    Upload Preview Media (Images, MP3/WAV audio samples, or MP4 video)
+                                    {isAudio
+                                        ? 'Audio Sample Preview (MP3 / WAV / OGG — plays in waveform list)'
+                                        : 'Upload Preview Media (Images, MP3/WAV audio samples, or MP4 video)'}
                                 </label>
                                 <input
                                     key={`preview-${fileInputKey}`}
                                     type="file"
-                                    multiple
-                                    accept="image/*,audio/*,video/*"
+                                    multiple={!isAudio}
+                                    accept={isAudio ? 'audio/*,.mp3,.wav,.ogg' : 'image/*,audio/*,video/*'}
                                     onChange={(e) => setData('preview_files', Array.from(e.target.files || []))}
                                     className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-zinc-100 file:text-zinc-900"
                                 />
@@ -535,45 +595,49 @@ function ProductFormInner({
                                 )}
                             </div>
 
-                            <div>
-                                <div className="flex items-center justify-between gap-2 mb-1.5">
-                                    <label
-                                        htmlFor="video_preview_url"
-                                        className="block text-xs font-medium text-zinc-700"
-                                    >
-                                        Video Preview URL (Optional)
-                                    </label>
-                                    {data.video_preview_url && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setData('video_preview_url', '')}
-                                            className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                            {!isAudio && (
+                                <div>
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                        <label
+                                            htmlFor="video_preview_url"
+                                            className="block text-xs font-medium text-zinc-700"
                                         >
-                                            Remove preview URL
-                                        </button>
+                                            Video Preview URL (Optional)
+                                        </label>
+                                        {data.video_preview_url && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setData('video_preview_url', '')}
+                                                className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                                            >
+                                                Remove preview URL
+                                            </button>
+                                        )}
+                                    </div>
+                                    <input
+                                        id="video_preview_url"
+                                        type="url"
+                                        value={data.video_preview_url}
+                                        onChange={(e) => setData('video_preview_url', e.target.value)}
+                                        placeholder="https://www.youtube.com/watch?v=... or https://cdn.example.com/preview.mp4"
+                                        className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
+                                    />
+                                    <p className="mt-1 text-[11px] text-zinc-500">
+                                        Public preview only (separate from paid download files). Accepts HTTPS YouTube links (watch, youtu.be, Shorts) or direct HTTPS .mp4 URLs. Streamed directly from the external provider.
+                                    </p>
+                                    {errors.video_preview_url && (
+                                        <p className="mt-1 text-xs text-rose-600">{errors.video_preview_url}</p>
                                     )}
                                 </div>
-                                <input
-                                    id="video_preview_url"
-                                    type="url"
-                                    value={data.video_preview_url}
-                                    onChange={(e) => setData('video_preview_url', e.target.value)}
-                                    placeholder="https://www.youtube.com/watch?v=... or https://cdn.example.com/preview.mp4"
-                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
-                                />
-                                <p className="mt-1 text-[11px] text-zinc-500">
-                                    Public preview only (separate from paid download files). Accepts HTTPS YouTube links (watch, youtu.be, Shorts) or direct HTTPS .mp4 URLs. Streamed directly from the external provider.
-                                </p>
-                                {errors.video_preview_url && (
-                                    <p className="mt-1 text-xs text-rose-600">{errors.video_preview_url}</p>
-                                )}
-                            </div>
+                            )}
 
                             <div className="pt-4 border-t border-zinc-200 space-y-3">
                                 <div className="flex items-center justify-between">
                                     <label className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
                                         <UploadCloud className="w-4 h-4 text-[#28A745]" />
-                                        Private Downloadable Files (Stored Securely)
+                                        {isAudio
+                                            ? 'Downloadable Audio File (MP3 / WAV / ZIP)'
+                                            : 'Private Downloadable Files (Stored Securely)'}
                                     </label>
                                     {isEdit && (
                                         <label className="flex items-center gap-2 text-xs text-zinc-700">
@@ -590,7 +654,8 @@ function ProductFormInner({
                                 <input
                                     key={`download-${fileInputKey}`}
                                     type="file"
-                                    multiple
+                                    multiple={!isAudio}
+                                    accept={isAudio ? 'audio/*,.mp3,.wav,.ogg,.flac,.aac,.zip' : undefined}
                                     onChange={(e) => setData('download_files', Array.from(e.target.files || []))}
                                     className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#28A745] file:text-white"
                                 />
@@ -610,7 +675,7 @@ function ProductFormInner({
                                             </span>
                                         </label>
 
-                                        {data.upload_to_google_drive && (
+                                        {!isAudio && data.upload_to_google_drive && (
                                             <div className="space-y-2.5 pt-1">
                                                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                                                     <div className="sm:col-span-6">
@@ -704,7 +769,7 @@ function ProductFormInner({
                                     </div>
                                 )}
 
-                                {/* Attach from Google Drive */}
+                                {!isAudio && (
                                 <div className="rounded-xl bg-[#F8F9FB] border border-zinc-200 p-4 space-y-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
@@ -784,6 +849,7 @@ function ProductFormInner({
                                         />
                                     </div>
                                 </div>
+                                )}
 
                                 {product && product.files.length > 0 && (
                                     <div className="divide-y divide-zinc-200 rounded-xl bg-[#F8F9FB] border border-zinc-200">

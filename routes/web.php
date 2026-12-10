@@ -27,6 +27,7 @@ Route::get('/ads.txt', [StorefrontController::class, 'adsTxt'])->name('ads.txt')
 // Storefront
 Route::get('/', [StorefrontController::class, 'home'])->name('home');
 Route::get('/explore', [StorefrontController::class, 'explore'])->name('explore');
+Route::get('/audio', [StorefrontController::class, 'audio'])->name('audio');
 Route::get('/categories', [StorefrontController::class, 'categories'])->name('categories');
 Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles');
 Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
