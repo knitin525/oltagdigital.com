@@ -238,30 +238,41 @@ class OrderFulfillmentService
         });
 
         if ($wasNewlyPaid) {
-            try {
-                Mail::to($updatedOrder->customer_email)->send(new OrderConfirmedMail($updatedOrder));
-            } catch (\Throwable $e) {
-                Log::warning('Failed sending order confirmation email', [
-                    'order_id' => $updatedOrder->id,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-
-            $adminEmail = trim((string) config('mail.admin_address', ''));
-            if ($adminEmail !== '') {
-                try {
-                    Mail::to($adminEmail)->send(new AdminOrderNotificationMail($updatedOrder));
-                } catch (\Throwable $e) {
-                    Log::warning('Failed sending admin order notification email', [
-                        'order_id' => $updatedOrder->id,
-                        'admin_email' => $adminEmail,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
+            if (app()->runningUnitTests()) {
+                $this->sendPaidNotifications($updatedOrder);
+            } else {
+                dispatch(function () use ($updatedOrder): void {
+                    $this->sendPaidNotifications($updatedOrder);
+                })->afterResponse();
             }
         }
 
         return $updatedOrder;
+    }
+
+    private function sendPaidNotifications(Order $updatedOrder): void
+    {
+        try {
+            Mail::to($updatedOrder->customer_email)->send(new OrderConfirmedMail($updatedOrder));
+        } catch (\Throwable $e) {
+            Log::warning('Failed sending order confirmation email', [
+                'order_id' => $updatedOrder->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        $adminEmail = trim((string) config('mail.admin_address', ''));
+        if ($adminEmail !== '') {
+            try {
+                Mail::to($adminEmail)->send(new AdminOrderNotificationMail($updatedOrder));
+            } catch (\Throwable $e) {
+                Log::warning('Failed sending admin order notification email', [
+                    'order_id' => $updatedOrder->id,
+                    'admin_email' => $adminEmail,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
     }
 
     public function markOrderAsFailed(Order $order, ?string $reason = null): Order

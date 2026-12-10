@@ -17,6 +17,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -275,6 +276,13 @@ class StorefrontController extends Controller
                     'display_name' => $f->display_name,
                     'size_bytes' => $f->size_bytes,
                     'version' => $f->version,
+                    'download_url' => $alreadyOwned
+                        ? URL::temporarySignedRoute(
+                            'downloads.file',
+                            now()->addMinutes(30),
+                            ['product' => $product->id, 'file' => $f->id]
+                        )
+                        : null,
                 ]),
                 'total_size_bytes' => (int) $product->activeFiles->sum('size_bytes'),
             ],

@@ -363,6 +363,33 @@ class OltagEcommerceJourneysTest extends TestCase
         $this->actingAs($otherCustomer)->get('/admin')->assertForbidden();
     }
 
+    public function test_free_product_claim_returns_direct_download_url_without_redirect_and_product_page_exposes_it(): void
+    {
+        $product = $this->createPublishedProduct('Instant Free Pack', 0);
+
+        $response = $this->actingAs($this->customer)->postJson("/products/{$product->id}/claim-free");
+        $response->assertOk()
+            ->assertJsonPath('status', 'unlocked')
+            ->assertJsonCount(1, 'files');
+
+        $downloadUrl = $response->json('files.0.download_url');
+        $this->assertNotEmpty($downloadUrl);
+
+        $this->actingAs($this->customer)
+            ->get($downloadUrl)
+            ->assertOk()
+            ->assertDownload('instant-free-pack.zip');
+
+        $this->actingAs($this->customer)
+            ->get("/products/{$product->slug}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('alreadyOwned', true)
+                ->has('product.files', 1)
+                ->where('product.files.0.download_url', fn ($url) => is_string($url) && str_contains($url, '/downloads/'))
+            );
+    }
+
     private function createPublishedProduct(string $title, int $pricePaise): Product
     {
         $slug = str()->slug($title);

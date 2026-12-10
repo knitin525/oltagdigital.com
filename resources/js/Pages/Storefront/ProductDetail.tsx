@@ -43,7 +43,7 @@ interface ProductDetailData {
     version: string;
     is_demo: boolean;
     category: { id: number; name: string; slug: string } | null;
-    files: { id: number; display_name: string; size_bytes: number; version: string }[];
+    files: { id: number; display_name: string; size_bytes: number; version: string; download_url?: string | null }[];
     total_size_bytes: number;
 }
 
@@ -54,7 +54,11 @@ interface Props {
     relatedProducts: ProductCardData[];
 }
 
-export default function ProductDetail({
+export default function ProductDetail(props: Props) {
+    return <ProductDetailInner key={props.product.id} {...props} />;
+}
+
+function ProductDetailInner({
     product,
     alreadyOwned,
     isAdminPreview,
@@ -72,6 +76,55 @@ export default function ProductDetail({
     const videoSamples = product.preview_media.filter((m) => m.type === 'video');
 
     const [activeImage, setActiveImage] = useState(0);
+    const [owned, setOwned] = useState(alreadyOwned);
+    const [claiming, setClaiming] = useState(false);
+    const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+    const [fileUrls, setFileUrls] = useState<Record<number, string>>(() => {
+        const initial: Record<number, string> = {};
+        for (const f of product.files) {
+            if (f.download_url) {
+                initial[f.id] = f.download_url;
+            }
+        }
+        return initial;
+    });
+
+    const triggerInstantDownloads = (
+        filesToDownload: { id: number; display_name: string; download_url?: string | null }[]
+    ) => {
+        const valid = filesToDownload.filter((f): f is { id: number; display_name: string; download_url: string } =>
+            Boolean(f.download_url)
+        );
+        if (valid.length === 0) {
+            setDownloadNotice('No downloadable files attached yet.');
+            return;
+        }
+
+        const first = valid[0];
+        const link = document.createElement('a');
+        link.href = first.download_url;
+        link.download = first.display_name || '';
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        valid.slice(1).forEach((file, idx) => {
+            window.setTimeout(() => {
+                const iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.src = file.download_url;
+                document.body.appendChild(iframe);
+                window.setTimeout(() => iframe.remove(), 60000);
+            }, (idx + 1) * 350);
+        });
+
+        setDownloadNotice(
+            valid.length > 1
+                ? `Downloading ${valid.length} files now...`
+                : `Downloading ${first.display_name} now...`
+        );
+    };
 
     const hasDiscount =
         !product.is_free &&
@@ -91,12 +144,72 @@ export default function ProductDetail({
         router.post('/cart/add', { item_type: 'product', item_id: product.id }, { preserveScroll: true });
     };
 
-    const handleDownloadFree = () => {
+    const handleDownloadNow = async () => {
         if (!auth.user) {
             router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
             return;
         }
-        router.post(`/products/${product.id}/claim-free`);
+
+        const existingFiles = product.files
+            .map((f) => ({ id: f.id, display_name: f.display_name, download_url: fileUrls[f.id] ?? f.download_url }))
+            .filter((f) => Boolean(f.download_url));
+
+        if (owned && existingFiles.length > 0) {
+            triggerInstantDownloads(existingFiles);
+            return;
+        }
+
+        if (claiming) {
+            return;
+        }
+
+        setClaiming(true);
+        setDownloadNotice(null);
+
+        try {
+            const csrfToken =
+                (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
+            const res = await fetch(`/products/${product.id}/claim-free`, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+            });
+
+            if (res.status === 401) {
+                router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
+                return;
+            }
+
+            if (res.status === 419) {
+                window.location.reload();
+                return;
+            }
+
+            const json = await res.json();
+            if (!res.ok) {
+                setDownloadNotice(json.message || 'Unable to start download.');
+                return;
+            }
+
+            const returnedFiles: { id: number; display_name: string; download_url?: string | null }[] =
+                Array.isArray(json.files) ? json.files : [];
+
+            const nextMap: Record<number, string> = { ...fileUrls };
+            for (const f of returnedFiles) {
+                if (f.download_url) {
+                    nextMap[f.id] = f.download_url;
+                }
+            }
+            setFileUrls(nextMap);
+            setOwned(true);
+            triggerInstantDownloads(returnedFiles);
+        } catch {
+            setDownloadNotice('Network error while starting download. Please try again.');
+        } finally {
+            setClaiming(false);
+        }
     };
 
     const handleWishlistToggle = () => {
@@ -251,19 +364,33 @@ export default function ProductDetail({
                                 <p className="text-xs text-zinc-500">No downloadable files attached yet.</p>
                             ) : (
                                 <div className="divide-y divide-zinc-200 rounded-xl bg-white border border-zinc-200">
-                                    {product.files.map((file) => (
-                                        <div
-                                            key={file.id}
-                                            className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
-                                        >
-                                            <span className="font-medium text-zinc-800 truncate">
-                                                {file.display_name}
-                                            </span>
-                                            <span className="font-mono text-zinc-500 shrink-0">
-                                                v{file.version} • {formatBytes(file.size_bytes)}
-                                            </span>
-                                        </div>
-                                    ))}
+                                    {product.files.map((file) => {
+                                        const directUrl = fileUrls[file.id] ?? file.download_url;
+                                        return (
+                                            <div
+                                                key={file.id}
+                                                className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
+                                            >
+                                                <span className="font-medium text-zinc-800 truncate">
+                                                    {file.display_name}
+                                                </span>
+                                                <div className="flex items-center gap-3 shrink-0">
+                                                    <span className="font-mono text-zinc-500">
+                                                        v{file.version} • {formatBytes(file.size_bytes)}
+                                                    </span>
+                                                    {directUrl && (
+                                                        <a
+                                                            href={directUrl}
+                                                            download={file.display_name}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#28A745] hover:bg-[#218838] text-white font-semibold transition-colors"
+                                                        >
+                                                            <Download className="w-3 h-3" /> Download
+                                                        </a>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
@@ -348,20 +475,35 @@ export default function ProductDetail({
                                 </button>
                             </div>
 
-                            {alreadyOwned ? (
-                                <Link
-                                    href="/my-downloads"
-                                    className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-                                >
-                                    <CheckCircle2 className="w-4 h-4" /> Already Owned — Go to My Downloads
-                                </Link>
+                            {owned ? (
+                                <div className="space-y-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadNow}
+                                        disabled={claiming}
+                                        className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] disabled:opacity-60 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                                    >
+                                        <Download className="w-4 h-4" />
+                                        {claiming ? 'Starting Download...' : 'Download Now'}
+                                    </button>
+                                    <div className="flex items-center justify-between text-xs text-zinc-600 px-1">
+                                        <span className="inline-flex items-center gap-1 text-[#28A745] font-medium">
+                                            <CheckCircle2 className="w-3.5 h-3.5" /> Ready in your library
+                                        </span>
+                                        <Link href="/my-downloads" className="font-medium text-zinc-700 hover:text-[#28A745] underline">
+                                            My Downloads
+                                        </Link>
+                                    </div>
+                                </div>
                             ) : product.is_free || product.effective_price_paise === 0 ? (
                                 <button
                                     type="button"
-                                    onClick={handleDownloadFree}
-                                    className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                                    onClick={handleDownloadNow}
+                                    disabled={claiming}
+                                    className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] disabled:opacity-60 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
                                 >
-                                    <Download className="w-4 h-4" /> Download Free
+                                    <Download className="w-4 h-4" />
+                                    {claiming ? 'Starting Download...' : 'Download Free'}
                                 </button>
                             ) : (
                                 <div className="space-y-3">
@@ -379,6 +521,12 @@ export default function ProductDetail({
                                     >
                                         <ShoppingBag className="w-4 h-4" /> Add to Cart
                                     </button>
+                                </div>
+                            )}
+
+                            {downloadNotice && (
+                                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-medium text-emerald-800">
+                                    {downloadNotice}
                                 </div>
                             )}
 
@@ -412,20 +560,25 @@ export default function ProductDetail({
                         {formatPrice(product.effective_price_paise)}
                     </div>
                 </div>
-                {alreadyOwned ? (
-                    <Link
-                        href="/my-downloads"
-                        className="px-5 py-2.5 rounded-xl bg-[#28A745] text-xs font-semibold text-white"
+                {owned ? (
+                    <button
+                        type="button"
+                        onClick={handleDownloadNow}
+                        disabled={claiming}
+                        className="px-5 py-2.5 rounded-xl bg-[#28A745] disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center gap-1.5"
                     >
-                        My Downloads
-                    </Link>
+                        <Download className="w-3.5 h-3.5" />
+                        {claiming ? 'Starting...' : 'Download Now'}
+                    </button>
                 ) : product.is_free || product.effective_price_paise === 0 ? (
                     <button
                         type="button"
-                        onClick={handleDownloadFree}
-                        className="px-5 py-2.5 rounded-xl bg-[#28A745] text-xs font-semibold text-white"
+                        onClick={handleDownloadNow}
+                        disabled={claiming}
+                        className="px-5 py-2.5 rounded-xl bg-[#28A745] disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center gap-1.5"
                     >
-                        Download Free
+                        <Download className="w-3.5 h-3.5" />
+                        {claiming ? 'Starting...' : 'Download Free'}
                     </button>
                 ) : (
                     <div className="flex items-center gap-2">

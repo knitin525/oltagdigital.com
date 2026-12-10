@@ -10,6 +10,7 @@ use App\Services\RazorpayService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -205,9 +206,13 @@ class CheckoutController extends Controller
         return response()->json(['status' => $order->fresh()->status]);
     }
 
-    public function claimFree(Request $request, Product $product, OrderFulfillmentService $fulfillment): RedirectResponse
+    public function claimFree(Request $request, Product $product, OrderFulfillmentService $fulfillment): JsonResponse|RedirectResponse
     {
         if (! $product->isLiveOnStorefront() || $product->effectivePricePaise() > 0) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'This product is not available for free download.'], 422);
+            }
+
             return back()->with('error', 'This product is not available for free download.');
         }
 
@@ -226,6 +231,26 @@ class CheckoutController extends Controller
             );
 
             $fulfillment->markOrderAsPaid($order, null, null, 'free');
+        }
+
+        $files = $product->activeFiles()->get()->map(fn ($file): array => [
+            'id' => $file->id,
+            'display_name' => $file->display_name,
+            'download_url' => URL::temporarySignedRoute(
+                'downloads.file',
+                now()->addMinutes(30),
+                ['product' => $product->id, 'file' => $file->id]
+            ),
+        ])->values()->all();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'unlocked',
+                'files' => $files,
+                'message' => count($files) > 0
+                    ? "{$product->title} download started!"
+                    : "{$product->title} added to My Downloads.",
+            ]);
         }
 
         return redirect('/my-downloads')->with('success', "{$product->title} is now ready in My Downloads!");
