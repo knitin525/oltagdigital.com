@@ -389,6 +389,9 @@ function ProductFormInner({
                                                 ...prev,
                                                 product_type: nextType,
                                                 preview_type: nextType === 'audio_pack' ? 'audio' : prev.preview_type,
+                                                is_free: nextType === 'audio_pack' ? true : prev.is_free,
+                                                price_inr: nextType === 'audio_pack' ? '0' : prev.price_inr,
+                                                sale_price_inr: nextType === 'audio_pack' ? '' : prev.sale_price_inr,
                                                 file_format:
                                                     nextType === 'audio_pack' &&
                                                     (prev.file_format === 'PSD, PNG' || prev.file_format.trim() === '')
@@ -900,46 +903,54 @@ function ProductFormInner({
                         <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-4">
                             <h2 className="font-display font-bold text-base text-zinc-900">Pricing (INR)</h2>
 
-                            <label className="flex items-center gap-2 text-xs text-zinc-700">
-                                <input
-                                    type="checkbox"
-                                    checked={data.is_free}
-                                    onChange={(e) => setData('is_free', e.target.checked)}
-                                    className="rounded border-zinc-300 text-[#28A745]"
-                                />
-                                Offer as a Free Sample
-                            </label>
-
-                            {!data.is_free && (
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="block text-xs font-medium text-zinc-700 mb-1">
-                                            Price (₹ INR) *
-                                        </label>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            required
-                                            value={data.price_inr}
-                                            onChange={(e) => setData('price_inr', e.target.value)}
-                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-medium text-zinc-700 mb-1">
-                                            Sale Price (₹)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            value={data.sale_price_inr}
-                                            onChange={(e) => setData('sale_price_inr', e.target.value)}
-                                            className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                                        />
-                                    </div>
+                            {isAudio ? (
+                                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-medium text-[#218838]">
+                                    Free Audio Download (₹0) — all audio assets are free with instant 1-click download.
                                 </div>
+                            ) : (
+                                <>
+                                    <label className="flex items-center gap-2 text-xs text-zinc-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={data.is_free}
+                                            onChange={(e) => setData('is_free', e.target.checked)}
+                                            className="rounded border-zinc-300 text-[#28A745]"
+                                        />
+                                        Offer as a Free Sample
+                                    </label>
+
+                                    {!data.is_free && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                                                    Price (₹ INR) *
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0"
+                                                    required
+                                                    value={data.price_inr}
+                                                    onChange={(e) => setData('price_inr', e.target.value)}
+                                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                                                    Sale Price (₹)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0"
+                                                    value={data.sale_price_inr}
+                                                    onChange={(e) => setData('sale_price_inr', e.target.value)}
+                                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </div>
 

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Download, Heart, Music, Pause, Play, ShoppingBag } from 'lucide-react';
-import { useCurrency } from '@/lib/currency';
+import { Download, Heart, Music, Pause, Play } from 'lucide-react';
 import type { ProductCardData, SharedProps } from '@/types';
 
 interface Props {
@@ -31,7 +30,6 @@ function buildWaveformBars(seedId: number, count = 48): number[] {
 
 export default function AudioTrackList({ tracks }: Props) {
     const { auth, wishlistProductIds } = usePage<SharedProps>().props;
-    const { formatPrice } = useCurrency();
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
     const [activeTrackId, setActiveTrackId] = useState<number | null>(null);
@@ -154,11 +152,6 @@ export default function AudioTrackList({ tracks }: Props) {
     };
 
     const handleQuickDownload = async (track: ProductCardData) => {
-        if (!auth.user) {
-            router.visit(`/login?redirect=${encodeURIComponent(`/products/${track.slug}`)}`);
-            return;
-        }
-
         const existingUrl = directUrls[track.id] || track.download_url;
         if (existingUrl) {
             const a = document.createElement('a');
@@ -170,8 +163,8 @@ export default function AudioTrackList({ tracks }: Props) {
             return;
         }
 
-        if (!track.is_free && track.effective_price_paise > 0) {
-            router.visit(`/products/${track.slug}`);
+        if (!auth.user) {
+            router.visit(`/login?redirect=${encodeURIComponent(`/products/${track.slug}`)}`);
             return;
         }
 
@@ -220,10 +213,7 @@ export default function AudioTrackList({ tracks }: Props) {
                 const duration = durationById[track.id];
                 const bars = buildWaveformBars(track.id);
                 const isWishlisted = wishlistProductIds.includes(track.id);
-                const canInstantDownload =
-                    track.is_free ||
-                    track.effective_price_paise === 0 ||
-                    Boolean(track.is_owned || track.download_url || directUrls[track.id]);
+                const directDownloadUrl = directUrls[track.id] || track.download_url;
 
                 return (
                     <div
@@ -335,16 +325,8 @@ export default function AudioTrackList({ tracks }: Props) {
                                 )}
                             </div>
 
-                            <span
-                                className={`px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${
-                                    track.is_free || track.effective_price_paise === 0
-                                        ? 'bg-emerald-50 text-[#28A745]'
-                                        : 'bg-zinc-100 text-zinc-900'
-                                }`}
-                            >
-                                {track.is_free || track.effective_price_paise === 0
-                                    ? 'Free'
-                                    : formatPrice(track.effective_price_paise)}
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold shrink-0 bg-emerald-50 text-[#28A745]">
+                                Free
                             </span>
 
                             <div className="flex items-center gap-1.5">
@@ -361,7 +343,17 @@ export default function AudioTrackList({ tracks }: Props) {
                                     <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`} />
                                 </button>
 
-                                {canInstantDownload ? (
+                                {directDownloadUrl ? (
+                                    <a
+                                        href={directDownloadUrl}
+                                        download
+                                        title="Download audio file"
+                                        aria-label={`Download ${track.title}`}
+                                        className="p-2 rounded-lg bg-[#28A745] hover:bg-[#218838] text-white transition-colors inline-flex items-center justify-center"
+                                    >
+                                        <Download className="w-4 h-4" />
+                                    </a>
+                                ) : (
                                     <button
                                         type="button"
                                         onClick={() => handleQuickDownload(track)}
@@ -372,15 +364,6 @@ export default function AudioTrackList({ tracks }: Props) {
                                     >
                                         <Download className="w-4 h-4" />
                                     </button>
-                                ) : (
-                                    <Link
-                                        href={`/products/${track.slug}`}
-                                        title="View & purchase audio"
-                                        aria-label={`View ${track.title}`}
-                                        className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white transition-colors"
-                                    >
-                                        <ShoppingBag className="w-4 h-4" />
-                                    </Link>
                                 )}
                             </div>
                         </div>

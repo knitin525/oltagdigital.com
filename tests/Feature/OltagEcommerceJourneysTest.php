@@ -413,7 +413,7 @@ class OltagEcommerceJourneysTest extends TestCase
     public function test_audio_page_and_home_audio_section_expose_audio_tracks_with_preview_and_tags(): void
     {
         $audioCat = Category::create(['name' => 'Audio Packs', 'slug' => 'audio-packs']);
-        Product::create([
+        $audio = Product::create([
             'category_id' => $audioCat->id,
             'title' => 'Rain Sound Effect',
             'slug' => 'rain-sound-effect',
@@ -433,7 +433,19 @@ class OltagEcommerceJourneysTest extends TestCase
             'published_at' => now(),
         ]);
 
-        $this->get('/audio')
+        Storage::disk('local')->put('downloads/rain.wav', 'RIFF_AUDIO_BYTES');
+        ProductFile::create([
+            'product_id' => $audio->id,
+            'original_name' => 'rain.wav',
+            'display_name' => 'rain.wav',
+            'storage_path' => 'downloads/rain.wav',
+            'mime_type' => 'audio/wav',
+            'size_bytes' => 16,
+            'version' => '1.0.0',
+            'is_active' => true,
+        ]);
+
+        $res = $this->get('/audio')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Storefront/Audio')
@@ -441,7 +453,16 @@ class OltagEcommerceJourneysTest extends TestCase
                 ->where('tracks.data.0.title', 'Rain Sound Effect')
                 ->where('tracks.data.0.audio_preview_url', '/storage/previews/demo/rain.wav')
                 ->where('tracks.data.0.tags', ['sfx', 'nature', 'rain'])
+                ->where('tracks.data.0.download_url', fn ($url) => is_string($url) && str_contains($url, '/audio/'))
             );
+
+        $props = $res->viewData('page')['props'];
+        $downloadUrl = $props['tracks']['data'][0]['download_url'];
+
+        // Single-click free audio download works immediately even without login
+        $this->get($downloadUrl)
+            ->assertOk()
+            ->assertDownload('rain.wav');
 
         $this->get('/audio?tag=nature&price=free')
             ->assertOk()

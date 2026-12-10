@@ -386,6 +386,10 @@ class StorefrontController extends Controller
             ->get()
             ->map(fn (Product $p) => $this->serializeProductCard($p));
 
+        $isFreeAudio = $product->isLiveOnStorefront()
+            && $product->effectivePricePaise() === 0
+            && ($product->product_type === 'audio_pack' || $product->preview_type === 'audio');
+
         return Inertia::render('Storefront/ProductDetail', [
             'product' => [
                 'id' => $product->id,
@@ -427,7 +431,13 @@ class StorefrontController extends Controller
                             now()->addMinutes(30),
                             ['product' => $product->id, 'file' => $f->id]
                         )
-                        : null,
+                        : ($isFreeAudio
+                            ? URL::temporarySignedRoute(
+                                'downloads.audio-free',
+                                now()->addMinutes(30),
+                                ['product' => $product->id, 'file' => $f->id]
+                            )
+                            : null),
                 ]),
                 'total_size_bytes' => (int) $product->activeFiles->sum('size_bytes'),
             ],
@@ -642,6 +652,26 @@ class StorefrontController extends Controller
         $isOwned = in_array($p->id, $ownedProductIds, true);
         $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
 
+        $isFreeAudio = $p->effectivePricePaise() === 0
+            && ($p->product_type === 'audio_pack' || $p->preview_type === 'audio');
+
+        $downloadUrl = null;
+        if ($firstFile) {
+            if ($isOwned) {
+                $downloadUrl = URL::temporarySignedRoute(
+                    'downloads.file',
+                    now()->addMinutes(30),
+                    ['product' => $p->id, 'file' => $firstFile->id]
+                );
+            } elseif ($isFreeAudio) {
+                $downloadUrl = URL::temporarySignedRoute(
+                    'downloads.audio-free',
+                    now()->addMinutes(30),
+                    ['product' => $p->id, 'file' => $firstFile->id]
+                );
+            }
+        }
+
         return [
             'id' => $p->id,
             'title' => $p->title,
@@ -660,13 +690,7 @@ class StorefrontController extends Controller
             'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
             'tags' => array_slice($p->tags ?? [], 0, 3),
             'is_owned' => $isOwned,
-            'download_url' => ($isOwned && $firstFile)
-                ? URL::temporarySignedRoute(
-                    'downloads.file',
-                    now()->addMinutes(30),
-                    ['product' => $p->id, 'file' => $firstFile->id]
-                )
-                : null,
+            'download_url' => $downloadUrl,
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             'category' => $p->category ? [
                 'id' => $p->category->id,

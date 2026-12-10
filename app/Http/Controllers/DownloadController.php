@@ -40,6 +40,41 @@ class DownloadController extends Controller
             abort(403, 'You do not have an active licence to download this file.');
         }
 
+        return $this->serveProductFile($request, $product, $file, $drive, $entitlement);
+    }
+
+    public function downloadFreeAudio(
+        Request $request,
+        Product $product,
+        ProductFile $file,
+        GoogleDriveService $drive
+    ): StreamedResponse|Response {
+        if (! $request->hasValidSignature()) {
+            abort(403, 'Download link has expired or is invalid. Please refresh the page for a new link.');
+        }
+
+        if ($file->product_id !== $product->id || ! $file->is_active) {
+            abort(404, 'File not found.');
+        }
+
+        $isFreeAudio = $product->isLiveOnStorefront()
+            && $product->effectivePricePaise() === 0
+            && ($product->product_type === 'audio_pack' || $product->preview_type === 'audio');
+
+        if (! $isFreeAudio) {
+            abort(403, 'This file requires an active licence.');
+        }
+
+        return $this->serveProductFile($request, $product, $file, $drive, null);
+    }
+
+    private function serveProductFile(
+        Request $request,
+        Product $product,
+        ProductFile $file,
+        GoogleDriveService $drive,
+        ?Entitlement $entitlement
+    ): StreamedResponse|Response {
         if ($file->storage_driver === 'google_drive' && $file->external_file_id) {
             if (! $drive->isConnected()) {
                 abort(503, 'Google Drive storage is temporarily disconnected. Please contact support.');
@@ -96,15 +131,17 @@ class DownloadController extends Controller
         ProductFile $file,
         ?Entitlement $entitlement
     ): void {
-        DownloadLog::create([
-            'user_id' => $request->user()->id,
-            'product_id' => $product->id,
-            'product_file_id' => $file->id,
-            'order_id' => $entitlement?->order_id,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'downloaded_at' => now(),
-        ]);
+        if ($request->user()) {
+            DownloadLog::create([
+                'user_id' => $request->user()->id,
+                'product_id' => $product->id,
+                'product_file_id' => $file->id,
+                'order_id' => $entitlement?->order_id,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'downloaded_at' => now(),
+            ]);
+        }
 
         $product->increment('download_count');
     }

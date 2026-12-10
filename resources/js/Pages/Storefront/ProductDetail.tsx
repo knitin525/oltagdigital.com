@@ -145,17 +145,17 @@ function ProductDetailInner({
     };
 
     const handleDownloadNow = async () => {
-        if (!auth.user) {
-            router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
-            return;
-        }
-
         const existingFiles = product.files
             .map((f) => ({ id: f.id, display_name: f.display_name, download_url: fileUrls[f.id] ?? f.download_url }))
             .filter((f) => Boolean(f.download_url));
 
-        if (owned && existingFiles.length > 0) {
+        if (existingFiles.length > 0) {
             triggerInstantDownloads(existingFiles);
+            return;
+        }
+
+        if (!auth.user) {
+            router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
             return;
         }
 

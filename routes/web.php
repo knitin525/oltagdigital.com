@@ -28,6 +28,9 @@ Route::get('/ads.txt', [StorefrontController::class, 'adsTxt'])->name('ads.txt')
 Route::get('/', [StorefrontController::class, 'home'])->name('home');
 Route::get('/explore', [StorefrontController::class, 'explore'])->name('explore');
 Route::get('/audio', [StorefrontController::class, 'audio'])->name('audio');
+Route::get('/audio/{product}/download/{file}', [DownloadController::class, 'downloadFreeAudio'])
+    ->middleware('throttle:commerce')
+    ->name('downloads.audio-free');
 Route::get('/categories', [StorefrontController::class, 'categories'])->name('categories');
 Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles');
 Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
