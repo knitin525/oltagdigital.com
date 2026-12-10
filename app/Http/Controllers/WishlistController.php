@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Wishlist;
+use App\Services\VideoPreviewService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -31,6 +32,7 @@ class WishlistController extends Controller
                 'effective_price_paise' => $p->effectivePricePaise(),
                 'is_free' => $p->is_free,
                 'thumbnail_url' => $p->thumbnail_path ? '/storage/'.ltrim($p->thumbnail_path, '/') : null,
+                'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
                 'category' => $p->category,
             ])
             ->values();
@@ -54,6 +56,7 @@ class WishlistController extends Controller
 
         if ($existing) {
             $existing->delete();
+
             return back()->with('info', 'Removed from wishlist.');
         }
 

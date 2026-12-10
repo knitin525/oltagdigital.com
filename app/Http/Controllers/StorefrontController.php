@@ -9,6 +9,10 @@ use App\Models\Category;
 use App\Models\HomepageCollection;
 use App\Models\Product;
 use App\Models\SupportQuery;
+use App\Services\AdSenseService;
+use App\Services\SecurityAuditService;
+use App\Services\TurnstileService;
+use App\Services\VideoPreviewService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -256,6 +260,7 @@ class StorefrontController extends Controller
                 'license_terms' => $product->license_terms,
                 'thumbnail_url' => $this->publicUrl($product->thumbnail_path),
                 'preview_type' => $product->preview_type,
+                'video_preview' => VideoPreviewService::toFrontendPayload($product->video_preview_url),
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
                     'type' => $item['type'] ?? 'image',
                     'url' => $this->publicUrl($item['path'] ?? null),
@@ -289,7 +294,7 @@ class StorefrontController extends Controller
         $path = public_path('ads.txt');
         $content = is_file($path)
             ? (string) file_get_contents($path)
-            : \App\Services\AdSenseService::ADS_TXT_ENTRY."\n";
+            : AdSenseService::ADS_TXT_ENTRY."\n";
 
         return response($content, 200, [
             'Content-Type' => 'text/plain; charset=UTF-8',
@@ -419,8 +424,8 @@ class StorefrontController extends Controller
 
     public function submitSupportQuery(
         Request $request,
-        \App\Services\TurnstileService $turnstile,
-        \App\Services\SecurityAuditService $audit
+        TurnstileService $turnstile,
+        SecurityAuditService $audit
     ): RedirectResponse {
         if (! $turnstile->verify($request)) {
             $audit->record('turnstile_failed', 'warning', $request, null, ['portal' => 'support']);
@@ -492,6 +497,7 @@ class StorefrontController extends Controller
             'is_featured' => $p->is_featured,
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
+            'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             'category' => $p->category ? [
                 'id' => $p->category->id,

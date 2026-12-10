@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\SiteSetting;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Psr\Http\Message\StreamInterface;
@@ -152,31 +153,38 @@ class GoogleDriveService
     public function listFolders(): array
     {
         $token = $this->getValidAccessToken();
-        $folderId = trim((string) config('services.google_drive.folder_id', ''));
+        $folderId = $this->resolveConfiguredFolderId();
 
-        $qParts = ['trashed = false', "mimeType = 'application/vnd.google-apps.folder'"];
         if ($folderId !== '') {
-            $qParts[] = "'{$folderId}' in parents";
+            $response = $this->querySubfolders($token, $folderId);
+            if ($response->successful()) {
+                return $response->json('files', []);
+            }
+
+            if ($response->status() !== 404) {
+                throw new RuntimeException('Unable to list Google Drive folders: '.$response->body());
+            }
         }
 
-        $response = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
-            'q' => implode(' and ', $qParts),
-            'pageSize' => 100,
-            'fields' => 'files(id,name,webViewLink)',
-            'orderBy' => 'name',
-        ]);
+        // Fallback when GOOGLE_DRIVE_FOLDER_ID is unset, invalid (e.g. "."), or 404s:
+        // look up the "oltag assets" folder by name, or list root-level folders.
+        $fallbackParentId = $this->findOltagAssetsFolderId($token) ?? 'root';
+        $fallbackResponse = $this->querySubfolders($token, $fallbackParentId);
 
-        if (! $response->successful()) {
-            throw new RuntimeException('Unable to list Google Drive folders: '.$response->body());
+        if (! $fallbackResponse->successful()) {
+            throw new RuntimeException('Unable to list Google Drive folders: '.$fallbackResponse->body());
         }
 
-        return $response->json('files', []);
+        return $fallbackResponse->json('files', []);
     }
 
     public function listFiles(?string $query = null): array
     {
         $token = $this->getValidAccessToken();
-        $folderId = trim((string) config('services.google_drive.folder_id', ''));
+        $folderId = $this->resolveConfiguredFolderId();
+        if ($folderId === '') {
+            $folderId = $this->findOltagAssetsFolderId($token) ?? '';
+        }
 
         $qParts = ['trashed = false', "mimeType != 'application/vnd.google-apps.folder'"];
         $folderNameById = [];
@@ -340,65 +348,25 @@ class GoogleDriveService
     public function findOrCreateSubfolder(string $folderName, ?string $parentFolderId = null): string
     {
         $token = $this->getValidAccessToken();
-        $parentId = trim((string) ($parentFolderId ?? config('services.google_drive.folder_id', '')));
+        $parentId = $this->resolveConfiguredFolderId($parentFolderId);
 
-        $escapedName = str_replace("'", "\\'", $folderName);
-        $qParts = [
-            'trashed = false',
-            "mimeType = 'application/vnd.google-apps.folder'",
-            "name = '{$escapedName}'",
-        ];
-        if ($parentId !== '') {
-            $qParts[] = "'{$parentId}' in parents";
+        if ($parentId === '' && $parentFolderId === null) {
+            $parentId = $this->findOrCreateRootAssetsFolderId($token);
         }
 
-        $search = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
-            'q' => implode(' and ', $qParts),
-            'pageSize' => 1,
-            'fields' => 'files(id,name)',
-        ]);
-
-        if (! $search->successful()) {
-            if ($search->status() === 403 || str_contains($search->body(), 'insufficientPermissions')) {
-                throw new RuntimeException(
-                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
-                );
+        try {
+            return $this->findOrCreateFolderUnderParent($token, $folderName, $parentId);
+        } catch (RuntimeException $e) {
+            // If configured GOOGLE_DRIVE_FOLDER_ID returned 404, fall back to "oltag assets".
+            if ($parentFolderId === null && $parentId !== '' && str_contains($e->getMessage(), '"code": 404')) {
+                $fallbackParentId = $this->findOrCreateRootAssetsFolderId($token);
+                if ($fallbackParentId !== $parentId) {
+                    return $this->findOrCreateFolderUnderParent($token, $folderName, $fallbackParentId);
+                }
             }
 
-            throw new RuntimeException('Unable to look up Google Drive subfolder: '.$search->body());
+            throw $e;
         }
-
-        $existing = $search->json('files', []);
-        if (! empty($existing[0]['id'])) {
-            return (string) $existing[0]['id'];
-        }
-
-        $payload = [
-            'name' => $folderName,
-            'mimeType' => 'application/vnd.google-apps.folder',
-        ];
-        if ($parentId !== '') {
-            $payload['parents'] = [$parentId];
-        }
-
-        $create = Http::withToken($token)->post('https://www.googleapis.com/drive/v3/files?fields=id,name', $payload);
-
-        if (! $create->successful()) {
-            if ($create->status() === 403 || str_contains($create->body(), 'insufficientPermissions')) {
-                throw new RuntimeException(
-                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
-                );
-            }
-
-            throw new RuntimeException("Unable to create Google Drive folder \"{$folderName}\": ".$create->body());
-        }
-
-        $createdId = $create->json('id');
-        if (empty($createdId)) {
-            throw new RuntimeException("Google Drive did not return a folder ID for \"{$folderName}\".");
-        }
-
-        return (string) $createdId;
     }
 
     /**
@@ -409,7 +377,10 @@ class GoogleDriveService
     public function uploadFile(UploadedFile $file, ?string $folderId = null): array
     {
         $token = $this->getValidAccessToken();
-        $targetFolderId = trim((string) ($folderId ?? config('services.google_drive.folder_id', '')));
+        $targetFolderId = $this->resolveConfiguredFolderId($folderId);
+        if ($targetFolderId === '' && $folderId === null) {
+            $targetFolderId = $this->findOrCreateRootAssetsFolderId($token);
+        }
 
         $metadata = [
             'name' => $file->getClientOriginalName(),
@@ -468,6 +439,10 @@ class GoogleDriveService
             return null;
         }
 
+        if (preg_match('~/folders/([a-zA-Z0-9_-]{10,})~', $trimmed, $matches)) {
+            return $matches[1];
+        }
+
         if (preg_match('~/d/([a-zA-Z0-9_-]{10,})~', $trimmed, $matches)) {
             return $matches[1];
         }
@@ -481,6 +456,116 @@ class GoogleDriveService
         }
 
         return null;
+    }
+
+    private function resolveConfiguredFolderId(?string $override = null): string
+    {
+        $raw = trim((string) ($override ?? config('services.google_drive.folder_id', '')));
+        if ($raw === '') {
+            return '';
+        }
+
+        return self::extractFileId($raw) ?? '';
+    }
+
+    private function querySubfolders(string $token, string $parentId): Response
+    {
+        $qParts = [
+            'trashed = false',
+            "mimeType = 'application/vnd.google-apps.folder'",
+            "'{$parentId}' in parents",
+        ];
+
+        return Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => implode(' and ', $qParts),
+            'pageSize' => 100,
+            'fields' => 'files(id,name,webViewLink)',
+            'orderBy' => 'name',
+        ]);
+    }
+
+    private function findOltagAssetsFolderId(string $token): ?string
+    {
+        $response = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = 'oltag assets'",
+            'pageSize' => 1,
+            'fields' => 'files(id,name)',
+        ]);
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $id = $response->json('files.0.id');
+
+        return is_string($id) && $id !== '' ? $id : null;
+    }
+
+    private function findOrCreateRootAssetsFolderId(string $token): string
+    {
+        return $this->findOltagAssetsFolderId($token)
+            ?? $this->findOrCreateFolderUnderParent($token, 'oltag assets', '');
+    }
+
+    private function findOrCreateFolderUnderParent(string $token, string $folderName, string $parentId): string
+    {
+        $escapedName = str_replace("'", "\\'", $folderName);
+        $qParts = [
+            'trashed = false',
+            "mimeType = 'application/vnd.google-apps.folder'",
+            "name = '{$escapedName}'",
+        ];
+        if ($parentId !== '') {
+            $qParts[] = "'{$parentId}' in parents";
+        }
+
+        $search = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => implode(' and ', $qParts),
+            'pageSize' => 1,
+            'fields' => 'files(id,name)',
+        ]);
+
+        if (! $search->successful()) {
+            if ($search->status() === 403 || str_contains($search->body(), 'insufficientPermissions')) {
+                throw new RuntimeException(
+                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
+                );
+            }
+
+            throw new RuntimeException('Unable to look up Google Drive subfolder: '.$search->body());
+        }
+
+        $existing = $search->json('files', []);
+        if (! empty($existing[0]['id'])) {
+            return (string) $existing[0]['id'];
+        }
+
+        $payload = [
+            'name' => $folderName,
+            'mimeType' => 'application/vnd.google-apps.folder',
+        ];
+        if ($parentId !== '') {
+            $payload['parents'] = [$parentId];
+        }
+
+        $create = Http::withToken($token)->post('https://www.googleapis.com/drive/v3/files?fields=id,name', $payload);
+
+        if (! $create->successful()) {
+            if ($create->status() === 403 || str_contains($create->body(), 'insufficientPermissions')) {
+                throw new RuntimeException(
+                    'Google Drive upload permission is missing. Go to Admin → Settings, click Disconnect Drive, and reconnect Google Drive to grant upload access.'
+                );
+            }
+
+            throw new RuntimeException("Unable to create Google Drive folder \"{$folderName}\": ".$create->body());
+        }
+
+        $createdId = $create->json('id');
+        if (empty($createdId)) {
+            throw new RuntimeException("Google Drive did not return a folder ID for \"{$folderName}\".");
+        }
+
+        return (string) $createdId;
     }
 
     private function assertValidDriveId(string $fileId): void

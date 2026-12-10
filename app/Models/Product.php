@@ -31,6 +31,7 @@ class Product extends Model
         'license_terms',
         'thumbnail_path',
         'preview_type',
+        'video_preview_url',
         'preview_media',
         'status',
         'published_at',

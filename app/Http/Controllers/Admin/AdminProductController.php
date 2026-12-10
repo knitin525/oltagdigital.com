@@ -8,13 +8,14 @@ use App\Models\Product;
 use App\Models\ProductFile;
 use App\Services\GoogleDriveService;
 use App\Services\SecurityAuditService;
+use App\Services\VideoPreviewService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -148,6 +149,7 @@ class AdminProductController extends Controller
                 'license_terms' => $validated['license_terms'] ?? null,
                 'thumbnail_path' => $thumbnailPath,
                 'preview_type' => $validated['preview_type'] ?? 'gallery',
+                'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
                 'preview_media' => $previewMedia,
                 'status' => $status,
                 'published_at' => $publishedAt,
@@ -191,6 +193,7 @@ class AdminProductController extends Controller
                 'license_terms' => $product->license_terms ?? '',
                 'thumbnail_url' => $product->thumbnail_path ? '/storage/'.ltrim($product->thumbnail_path, '/') : null,
                 'preview_type' => $product->preview_type,
+                'video_preview_url' => $product->video_preview_url ?? '',
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($m, $idx) => [
                     'index' => $idx,
                     'type' => $m['type'] ?? 'image',
@@ -265,6 +268,7 @@ class AdminProductController extends Controller
             'license_terms' => $validated['license_terms'] ?? null,
             'thumbnail_path' => $thumbnailPath,
             'preview_type' => $validated['preview_type'] ?? 'gallery',
+            'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
             'preview_media' => $mergedPreviews,
             'status' => $status,
             'published_at' => $publishedAt,
@@ -322,16 +326,19 @@ class AdminProductController extends Controller
                 'status' => 'published',
                 'published_at' => $product->published_at ?? now(),
             ]);
+
             return back()->with('success', "Published \"{$product->title}\".");
         }
 
         if ($action === 'unpublish') {
             $product->update(['status' => 'unpublished']);
+
             return back()->with('info', "Unpublished \"{$product->title}\".");
         }
 
         if ($action === 'archive') {
             $product->update(['status' => 'archived', 'is_featured' => false]);
+
             return back()->with('info', "Archived \"{$product->title}\".");
         }
 
@@ -340,11 +347,13 @@ class AdminProductController extends Controller
                 $product->restore();
             }
             $product->update(['status' => 'draft']);
+
             return back()->with('success', "Restored \"{$product->title}\" as draft.");
         }
 
         if ($action === 'toggle_featured') {
             $product->update(['is_featured' => ! $product->is_featured]);
+
             return back()->with('success', 'Featured status updated.');
         }
 
@@ -394,10 +403,12 @@ class AdminProductController extends Controller
 
         if ($product->hasSalesOrEntitlements()) {
             $file->update(['is_active' => false]);
+
             return back()->with('info', 'File deactivated for new versions.');
         }
 
         $file->delete();
+
         return back()->with('success', 'File removed.');
     }
 
@@ -431,6 +442,16 @@ class AdminProductController extends Controller
             'license_type' => ['required', 'in:personal,commercial,extended,custom'],
             'license_terms' => ['nullable', 'string', 'max:4000'],
             'preview_type' => ['required', 'in:gallery,audio,video'],
+            'video_preview_url' => [
+                'nullable',
+                'string',
+                'max:2048',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && trim($value) !== '' && VideoPreviewService::validateAndNormalize($value) === null) {
+                        $fail('Video Preview URL must be a valid HTTPS YouTube link (watch, youtu.be, or Shorts) or a direct HTTPS .mp4 URL. Do not paste iframe or HTML code.');
+                    }
+                },
+            ],
             'status' => ['required', 'in:draft,scheduled,published,unpublished,archived'],
             'scheduled_for' => ['nullable', 'date'],
             'is_featured' => ['boolean'],

@@ -13,9 +13,10 @@ import {
 } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import ThumbnailVideoPreview from '@/Components/ThumbnailVideoPreview';
 import { formatBytes } from '@/lib/format';
 import { useCurrency } from '@/lib/currency';
-import type { ProductCardData, SharedProps } from '@/types';
+import type { ProductCardData, SharedProps, VideoPreviewData } from '@/types';
 
 interface ProductDetailData {
     id: number;
@@ -36,6 +37,7 @@ interface ProductDetailData {
     license_terms: string | null;
     thumbnail_url: string | null;
     preview_type: 'gallery' | 'audio' | 'video';
+    video_preview?: VideoPreviewData | null;
     preview_media: { type: 'image' | 'audio' | 'video'; url: string; label?: string | null }[];
     status: string;
     version: string;
@@ -136,8 +138,20 @@ export default function ProductDetail({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
                     <div className="lg:col-span-7 space-y-8">
                         <div className="space-y-3">
-                            <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200">
-                                {imageSlides[activeImage] ? (
+                            <div className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200">
+                                {activeImage === 0 && product.video_preview ? (
+                                    <ThumbnailVideoPreview
+                                        thumbnailUrl={product.thumbnail_url}
+                                        title={product.title}
+                                        videoPreview={product.video_preview}
+                                        imgClassName="w-full h-full object-cover"
+                                        fallback={
+                                            <div className="w-full h-full flex items-center justify-center text-zinc-500 text-sm">
+                                                No preview image uploaded
+                                            </div>
+                                        }
+                                    />
+                                ) : imageSlides[activeImage] ? (
                                     <img
                                         src={imageSlides[activeImage].url}
                                         alt={product.title}

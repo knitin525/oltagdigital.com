@@ -17,6 +17,13 @@ export interface Category {
     products_count?: number;
 }
 
+export interface VideoPreviewData {
+    provider: 'youtube' | 'mp4';
+    video_id?: string;
+    embed_url?: string;
+    src?: string;
+}
+
 export interface ProductCardData {
     id: number;
     title: string;
@@ -31,6 +38,7 @@ export interface ProductCardData {
     is_featured?: boolean;
     is_demo?: boolean;
     preview_type?: 'gallery' | 'audio' | 'video';
+    video_preview?: VideoPreviewData | null;
     thumbnail_url: string | null;
     category: {
         id: number;

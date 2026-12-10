@@ -308,4 +308,60 @@ class GoogleDriveIntegrationTest extends TestCase
         $record = ProductFile::query()->where('product_id', $product->id)->firstOrFail();
         $this->assertEquals('1CustomFolderFile555', $record->external_file_id);
     }
+
+    public function test_list_folders_extracts_folder_id_from_url_and_recovers_from_dot_or_404(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
+
+        // 1. Folder URL in GOOGLE_DRIVE_FOLDER_ID
+        config(['services.google_drive.folder_id' => 'https://drive.google.com/drive/folders/folder_OltagAssets123?usp=sharing']);
+        Http::fake([
+            'https://www.googleapis.com/drive/v3/files*' => Http::response([
+                'files' => [['id' => 'folder_Design111', 'name' => 'Design Templates']],
+            ], 200),
+        ]);
+
+        $this->actingAs($admin)->getJson('/admin/google-drive/folders')
+            ->assertOk()
+            ->assertJsonPath('folders.0.name', 'Design Templates');
+
+        // 2. Invalid "." in GOOGLE_DRIVE_FOLDER_ID falls back to "oltag assets"
+        config(['services.google_drive.folder_id' => '.']);
+        Http::fake(function ($request) {
+            $q = (string) ($request['q'] ?? '');
+            if (str_contains($q, "name = 'oltag assets'")) {
+                return Http::response(['files' => [['id' => 'folder_OltagAssets123', 'name' => 'oltag assets']]], 200);
+            }
+
+            return Http::response([
+                'files' => [['id' => 'folder_Music111', 'name' => 'Music']],
+            ], 200);
+        });
+
+        $this->actingAs($admin)->getJson('/admin/google-drive/folders')
+            ->assertOk()
+            ->assertJsonPath('folders.0.name', 'Music');
+
+        // 3. 404 on configured folder ID falls back to "oltag assets"
+        config(['services.google_drive.folder_id' => 'folder_MissingOld123']);
+        Http::fake(function ($request) {
+            $q = (string) ($request['q'] ?? '');
+            if (str_contains($q, "'folder_MissingOld123' in parents")) {
+                return Http::response(['error' => ['code' => 404, 'message' => 'File not found: .']], 404);
+            }
+            if (str_contains($q, "name = 'oltag assets'")) {
+                return Http::response(['files' => [['id' => 'folder_OltagAssets123', 'name' => 'oltag assets']]], 200);
+            }
+
+            return Http::response([
+                'files' => [['id' => 'folder_Video111', 'name' => 'Video']],
+            ], 200);
+        });
+
+        $this->actingAs($admin)->getJson('/admin/google-drive/folders')
+            ->assertOk()
+            ->assertJsonPath('folders.0.name', 'Video');
+    }
 }

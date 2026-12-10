@@ -23,6 +23,7 @@ interface ExistingProduct {
     license_terms: string;
     thumbnail_url: string | null;
     preview_type: 'gallery' | 'audio' | 'video';
+    video_preview_url?: string | null;
     preview_media: { index: number; type: string; url: string | null; label?: string | null }[];
     status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
     scheduled_for: string | null;
@@ -94,6 +95,7 @@ export default function ProductForm({
         license_type: 'personal' | 'commercial' | 'extended' | 'custom';
         license_terms: string;
         preview_type: 'gallery' | 'audio' | 'video';
+        video_preview_url: string;
         status: 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
         scheduled_for: string;
         is_featured: boolean;
@@ -124,6 +126,7 @@ export default function ProductForm({
         license_type: product?.license_type ?? 'commercial',
         license_terms: product?.license_terms ?? '',
         preview_type: product?.preview_type ?? 'gallery',
+        video_preview_url: product?.video_preview_url ?? '',
         status: product?.status ?? 'draft',
         scheduled_for: product?.scheduled_for ?? '',
         is_featured: product?.is_featured ?? false,
@@ -506,6 +509,40 @@ export default function ProductForm({
                                             </div>
                                         ))}
                                     </div>
+                                )}
+                            </div>
+
+                            <div>
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <label
+                                        htmlFor="video_preview_url"
+                                        className="block text-xs font-medium text-zinc-700"
+                                    >
+                                        Video Preview URL (Optional)
+                                    </label>
+                                    {data.video_preview_url && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setData('video_preview_url', '')}
+                                            className="text-[11px] font-medium text-rose-600 hover:text-rose-500"
+                                        >
+                                            Remove preview URL
+                                        </button>
+                                    )}
+                                </div>
+                                <input
+                                    id="video_preview_url"
+                                    type="url"
+                                    value={data.video_preview_url}
+                                    onChange={(e) => setData('video_preview_url', e.target.value)}
+                                    placeholder="https://www.youtube.com/watch?v=... or https://cdn.example.com/preview.mp4"
+                                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400"
+                                />
+                                <p className="mt-1 text-[11px] text-zinc-500">
+                                    Public preview only (separate from paid download files). Accepts HTTPS YouTube links (watch, youtu.be, Shorts) or direct HTTPS .mp4 URLs. Streamed directly from the external provider.
+                                </p>
+                                {errors.video_preview_url && (
+                                    <p className="mt-1 text-xs text-rose-600">{errors.video_preview_url}</p>
                                 )}
                             </div>
 
