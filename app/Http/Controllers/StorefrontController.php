@@ -87,6 +87,35 @@ class StorefrontController extends Controller
         $software = trim((string) $request->query('software', ''));
         $sort = trim((string) $request->query('sort', 'newest'));
 
+        $effectivePaiseExpr = 'CASE WHEN is_free = 1 THEN 0 ELSE COALESCE(sale_price_paise, price_paise) END';
+        $publishedPaise = Product::query()
+            ->published()
+            ->selectRaw("{$effectivePaiseExpr} as effective_paise")
+            ->pluck('effective_paise')
+            ->map(fn ($v) => (int) $v);
+
+        $maxRupees = (int) ceil(((int) ($publishedPaise->max() ?? 0)) / 100);
+        $sliderMax = max(2000, (int) (ceil($maxRupees / 500) * 500));
+        $sliderStep = $sliderMax <= 3000 ? 50 : 100;
+
+        $bucketCount = 10;
+        $histogram = array_fill(0, $bucketCount, 0);
+        foreach ($publishedPaise as $paise) {
+            $rupees = $paise / 100;
+            $idx = (int) floor(($rupees / $sliderMax) * $bucketCount);
+            $idx = max(0, min($bucketCount - 1, $idx));
+            $histogram[$idx]++;
+        }
+
+        $minPriceRaw = $request->query('min_price');
+        $maxPriceRaw = $request->query('max_price');
+        $minPrice = is_numeric($minPriceRaw) && (int) $minPriceRaw >= 0 ? (int) $minPriceRaw : null;
+        $maxPrice = is_numeric($maxPriceRaw) && (int) $maxPriceRaw >= 0 ? (int) $maxPriceRaw : null;
+
+        if ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice) {
+            [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
+        }
+
         $query = Product::query()
             ->published()
             ->with(['category:id,name,slug']);
@@ -104,7 +133,14 @@ class StorefrontController extends Controller
             $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
         }
 
-        if ($priceFilter === 'free') {
+        if ($minPrice !== null || $maxPrice !== null) {
+            if ($minPrice !== null && $minPrice > 0) {
+                $query->whereRaw("{$effectivePaiseExpr} >= ?", [$minPrice * 100]);
+            }
+            if ($maxPrice !== null && $maxPrice < $sliderMax) {
+                $query->whereRaw("{$effectivePaiseExpr} <= ?", [$maxPrice * 100]);
+            }
+        } elseif ($priceFilter === 'free') {
             $query->where('is_free', true);
         } elseif ($priceFilter === 'under_500') {
             $query->where('is_free', false)
@@ -129,8 +165,8 @@ class StorefrontController extends Controller
         }
 
         match ($sort) {
-            'price_asc' => $query->orderByRaw('CASE WHEN is_free = 1 THEN 0 ELSE COALESCE(sale_price_paise, price_paise) END ASC'),
-            'price_desc' => $query->orderByRaw('CASE WHEN is_free = 1 THEN 0 ELSE COALESCE(sale_price_paise, price_paise) END DESC'),
+            'price_asc' => $query->orderByRaw("{$effectivePaiseExpr} ASC"),
+            'price_desc' => $query->orderByRaw("{$effectivePaiseExpr} DESC"),
             'popular' => $query->orderByDesc('sales_count')->orderByDesc('download_count'),
             default => $query->latest('published_at')->latest('id'),
         };
@@ -147,15 +183,35 @@ class StorefrontController extends Controller
         $formats = ['PSD', 'AI', 'SVG', 'PNG', 'WAV', 'MP3', 'PDF', 'EPUB', 'MP4', 'PRPROJ', 'FIG'];
         $softwares = ['Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'Adobe Premiere Pro', 'After Effects', 'Ableton Live', 'Lightroom', 'Any PDF Reader'];
 
+        $resolvedMin = $minPrice ?? match ($priceFilter) {
+            '500_1500' => 500,
+            'above_1500' => 1500,
+            default => 0,
+        };
+        $resolvedMax = $maxPrice ?? match ($priceFilter) {
+            'free' => 0,
+            'under_500' => 500,
+            '500_1500' => 1500,
+            default => $sliderMax,
+        };
+
         return Inertia::render('Storefront/Explore', [
             'products' => $products,
             'categories' => $categories,
             'formats' => $formats,
             'softwares' => $softwares,
+            'priceBounds' => [
+                'min' => 0,
+                'max' => $sliderMax,
+                'step' => $sliderStep,
+                'histogram' => $histogram,
+            ],
             'filters' => [
                 'q' => $search,
                 'category' => $categorySlug,
                 'price' => $priceFilter,
+                'min_price' => $minPrice !== null || $priceFilter !== '' ? (string) $resolvedMin : '',
+                'max_price' => $maxPrice !== null || $priceFilter !== '' ? (string) min($sliderMax, $resolvedMax) : '',
                 'format' => $format,
                 'software' => $software,
                 'sort' => $sort,

@@ -38,3 +38,52 @@
 .animate-float-slow {
     animation: floatSlow 5s ease-in-out infinite;
 }
+
+.price-range-input {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    pointer-events: none;
+}
+
+.price-range-input::-webkit-slider-runnable-track {
+    height: 4px;
+    background: transparent;
+}
+
+.price-range-input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    pointer-events: auto;
+    height: 16px;
+    width: 16px;
+    border-radius: 9999px;
+    background: #ffffff;
+    border: 2px solid #28a745;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    cursor: grab;
+    margin-top: -6px;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.price-range-input::-webkit-slider-thumb:hover,
+.price-range-input::-webkit-slider-thumb:active {
+    transform: scale(1.12);
+    box-shadow: 0 2px 6px rgba(40, 167, 69, 0.35);
+}
+
+.price-range-input::-moz-range-track {
+    height: 4px;
+    background: transparent;
+}
+
+.price-range-input::-moz-range-thumb {
+    pointer-events: auto;
+    height: 16px;
+    width: 16px;
+    border-radius: 9999px;
+    background: #ffffff;
+    border: 2px solid #28a745;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    cursor: grab;
+}

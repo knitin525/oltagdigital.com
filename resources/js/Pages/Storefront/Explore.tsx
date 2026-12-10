@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Head, router } from '@inertiajs/react';
-import { Cpu, FileType, Filter, Folder, IndianRupee, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Cpu, FileType, Filter, Folder, Search, SlidersHorizontal, X } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import PriceRangeSlider from '@/Components/PriceRangeSlider';
 import type { Category, ProductCardData } from '@/types';
 
 interface Props {
@@ -14,25 +15,36 @@ interface Props {
     categories: Category[];
     formats: string[];
     softwares: string[];
+    priceBounds: {
+        min: number;
+        max: number;
+        step: number;
+        histogram: number[];
+    };
     filters: {
         q: string;
         category: string;
         price: string;
+        min_price: string;
+        max_price: string;
         format: string;
         software: string;
         sort: string;
     };
 }
 
-export default function Explore({ products, categories, formats, softwares, filters }: Props) {
+export default function Explore({ products, categories, formats, softwares, priceBounds, filters }: Props) {
     const [q, setQ] = useState(filters.q || '');
     const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+    const activeMinPrice = filters.min_price !== '' ? Number(filters.min_price) : priceBounds.min;
+    const activeMaxPrice = filters.max_price !== '' ? Number(filters.max_price) : priceBounds.max;
 
     const applyFilter = (patch: Partial<typeof filters>) => {
         const next = { ...filters, q, ...patch };
         const clean: Record<string, string> = {};
         Object.entries(next).forEach(([k, v]) => {
-            if (v) clean[k] = v;
+            if (v !== '' && v !== undefined && v !== null) clean[k] = v;
         });
         router.get('/explore', clean, {
             preserveState: true,
@@ -41,13 +53,32 @@ export default function Explore({ products, categories, formats, softwares, filt
         });
     };
 
+    const applyPriceRange = (nextMin: number, nextMax: number) => {
+        if (nextMin <= priceBounds.min && nextMax >= priceBounds.max) {
+            applyFilter({ price: '', min_price: '', max_price: '' });
+            return;
+        }
+        applyFilter({
+            price: '',
+            min_price: String(nextMin),
+            max_price: nextMax >= priceBounds.max ? '' : String(nextMax),
+        });
+    };
+
     const clearFilters = () => {
         setQ('');
         router.get('/explore', {}, { preserveState: true, replace: true });
     };
 
-    const hasActiveFilters =
-        Boolean(filters.q || filters.category || filters.price || filters.format || filters.software);
+    const hasActiveFilters = Boolean(
+        filters.q ||
+            filters.category ||
+            filters.price ||
+            filters.min_price ||
+            filters.max_price ||
+            filters.format ||
+            filters.software
+    );
 
     return (
         <StorefrontLayout initialSearch={filters.q}>
@@ -176,34 +207,16 @@ export default function Explore({ products, categories, formats, softwares, filt
                                 </div>
                             </div>
 
-                            <div className="p-5 space-y-2.5">
-                                <div className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
-                                    <IndianRupee className="w-3.5 h-3.5 text-[#28A745]" />
-                                    <span>Price (INR)</span>
-                                </div>
-                                <div className="space-y-1.5">
-                                    {[
-                                        { key: '', label: 'Any price' },
-                                        { key: 'free', label: 'Free samples' },
-                                        { key: 'under_500', label: 'Under ₹500' },
-                                        { key: '500_1500', label: '₹500 – ₹1,500' },
-                                        { key: 'above_1500', label: 'Above ₹1,500' },
-                                    ].map((opt) => (
-                                        <button
-                                            key={opt.key}
-                                            type="button"
-                                            onClick={() => applyFilter({ price: opt.key })}
-                                            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                                                filters.price === opt.key
-                                                    ? 'bg-[#28A745] text-white shadow-xs font-semibold'
-                                                    : 'text-zinc-700 hover:bg-zinc-100'
-                                            }`}
-                                        >
-                                            {opt.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
+                            <PriceRangeSlider
+                                minLimit={priceBounds.min}
+                                maxLimit={priceBounds.max}
+                                step={priceBounds.step}
+                                valueMin={activeMinPrice}
+                                valueMax={activeMaxPrice}
+                                histogram={priceBounds.histogram}
+                                onApply={applyPriceRange}
+                                onClear={() => applyFilter({ price: '', min_price: '', max_price: '' })}
+                            />
 
                             <div className="p-5 space-y-2.5">
                                 <label

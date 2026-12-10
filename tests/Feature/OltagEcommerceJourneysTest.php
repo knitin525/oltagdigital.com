@@ -390,6 +390,26 @@ class OltagEcommerceJourneysTest extends TestCase
             );
     }
 
+    public function test_explore_filters_products_by_min_and_max_price_range_and_exposes_price_bounds(): void
+    {
+        $this->createPublishedProduct('Free Starter Kit', 0);
+        $this->createPublishedProduct('Mid Tier Kit', 75000);
+        $this->createPublishedProduct('Premium Kit', 180000);
+
+        $this->get('/explore?min_price=500&max_price=1000')
+            ->assertOk()
+            ->assertSee('Mid Tier Kit')
+            ->assertDontSee('Free Starter Kit')
+            ->assertDontSee('Premium Kit')
+            ->assertInertia(fn ($page) => $page
+                ->where('priceBounds.min', 0)
+                ->where('priceBounds.max', 2000)
+                ->has('priceBounds.histogram', 10)
+                ->where('filters.min_price', '500')
+                ->where('filters.max_price', '1000')
+            );
+    }
+
     private function createPublishedProduct(string $title, int $pricePaise): Product
     {
         $slug = str()->slug($title);
