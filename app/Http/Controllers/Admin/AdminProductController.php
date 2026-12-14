@@ -6,8 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductFile;
+use App\Services\AssetSchemaService;
+use App\Services\FileSizeFormatter;
 use App\Services\GoogleDriveService;
 use App\Services\SecurityAuditService;
+use App\Services\ThumbnailGeneratorService;
 use App\Services\VideoPreviewService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,8 +53,8 @@ class AdminProductController extends Controller
 
         match ($sort) {
             'title_asc' => $query->orderBy('title'),
-            'price_desc' => $query->orderByDesc('price_paise'),
-            'sales_desc' => $query->orderByDesc('sales_count'),
+            'downloads_desc' => $query->orderByDesc('download_count'),
+            'size_desc' => $query->orderByDesc('downloadable_file_size_bytes'),
             default => $query->latest('updated_at'),
         };
 
@@ -60,18 +63,21 @@ class AdminProductController extends Controller
             'title' => $p->title,
             'slug' => $p->slug,
             'category' => $p->category?->name,
+            'asset_type' => $p->asset_type ?? 'other',
+            'asset_type_label' => AssetSchemaService::labelFor($p->asset_type ?? 'other'),
+            'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
+            'file_format' => $p->file_format,
+            'file_size_bytes' => (int) $p->downloadable_file_size_bytes,
+            'file_size_formatted' => FileSizeFormatter::format((int) $p->downloadable_file_size_bytes),
             'status' => $p->trashed() ? 'removed' : $p->status,
             'is_trashed' => $p->trashed(),
             'is_featured' => $p->is_featured,
-            'is_free' => $p->is_free,
+            'is_free' => $p->isFreeAccess(),
             'is_demo' => $p->is_demo,
-            'price_paise' => $p->price_paise,
-            'sale_price_paise' => $p->sale_price_paise,
-            'effective_price_paise' => $p->effectivePricePaise(),
             'sales_count' => $p->sales_count,
             'download_count' => $p->download_count,
             'has_sales' => $p->hasSalesOrEntitlements(),
-            'thumbnail_url' => $p->thumbnail_path ? '/storage/'.ltrim($p->thumbnail_path, '/') : null,
+            'thumbnail_url' => $this->resolveThumbnailUrl($p->thumbnail_path),
             'updated_at' => $p->updated_at?->toIso8601String(),
         ]);
 
@@ -92,6 +98,7 @@ class AdminProductController extends Controller
         return Inertia::render('Admin/Products/Form', [
             'product' => null,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'assetSchema' => AssetSchemaService::frontendSchema(),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
             'googleDriveFolders' => $this->safeDriveFolders($drive),
@@ -102,16 +109,17 @@ class AdminProductController extends Controller
     {
         $validated = $this->validateProduct($request);
 
-        $slug = $this->uniqueSlug($validated['slug'] ?: $validated['title']);
-        $isFree = (bool) ($validated['is_free'] ?? false);
-        $pricePaise = $isFree ? 0 : (int) round(((float) $validated['price_inr']) * 100);
-        $salePricePaise = (! $isFree && ! empty($validated['sale_price_inr']))
-            ? (int) round(((float) $validated['sale_price_inr']) * 100)
-            : null;
+        $slug = $this->uniqueSlug(($validated['slug'] ?? null) ?: $validated['title']);
+        $accessType = $this->resolveAccessType($request, $validated);
+        $isFree = $accessType === 'free';
+        $assetType = $this->resolveAssetType($validated);
+        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $request->input('metadata', []));
 
         $thumbnailPath = null;
+        $thumbnailSource = null;
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
+            $thumbnailSource = 'manual';
         }
 
         $previewMedia = $this->storePreviewUploads($request);
@@ -123,10 +131,12 @@ class AdminProductController extends Controller
             $request,
             $validated,
             $slug,
-            $pricePaise,
-            $salePricePaise,
+            $accessType,
             $isFree,
+            $assetType,
+            $metadata,
             $thumbnailPath,
+            $thumbnailSource,
             $previewMedia,
             $status,
             $publishedAt
@@ -135,22 +145,25 @@ class AdminProductController extends Controller
                 'category_id' => $validated['category_id'] ?: null,
                 'title' => $validated['title'],
                 'slug' => $slug,
-                'short_description' => $validated['short_description'],
-                'full_description' => $validated['full_description'],
-                'product_type' => $validated['product_type'],
-                'file_format' => $validated['file_format'],
+                'short_description' => $validated['short_description'] ?? '',
+                'full_description' => $validated['full_description'] ?? '',
+                'product_type' => AssetSchemaService::legacyProductType($assetType),
+                'asset_type' => $assetType,
+                'file_format' => $validated['file_format'] ?? '',
                 'compatible_software' => $this->parseCsvOrArray($validated['compatible_software'] ?? ''),
                 'software_requirements' => $validated['software_requirements'] ?? null,
                 'tags' => $this->parseCsvOrArray($validated['tags'] ?? ''),
-                'price_paise' => $pricePaise,
-                'sale_price_paise' => $salePricePaise,
+                'metadata' => $metadata,
+                'price_paise' => 0,
+                'sale_price_paise' => null,
                 'is_free' => $isFree,
-                'license_type' => $validated['license_type'],
+                'access_type' => $accessType,
+                'license_type' => $validated['license_type'] ?? 'commercial',
                 'license_terms' => $validated['license_terms'] ?? null,
                 'thumbnail_path' => $thumbnailPath,
-                'preview_type' => $validated['preview_type'] ?? 'gallery',
+                'thumbnail_source' => $thumbnailSource,
+                'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
                 'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
-                'live_preview_url' => $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null),
                 'preview_media' => $previewMedia,
                 'status' => $status,
                 'published_at' => $publishedAt,
@@ -160,9 +173,12 @@ class AdminProductController extends Controller
             ]);
 
             $this->storeDownloadableFiles($request, $product, false);
+            $product->syncFileSizeCache();
 
             return $product;
         });
+
+        app(ThumbnailGeneratorService::class)->processProduct($product);
 
         return redirect("/admin/products/{$product->id}/edit")
             ->with('success', "Product \"{$product->title}\" created ({$product->status}).");
@@ -178,24 +194,25 @@ class AdminProductController extends Controller
                 'category_id' => $product->category_id,
                 'title' => $product->title,
                 'slug' => $product->slug,
-                'short_description' => $product->short_description,
-                'full_description' => $product->full_description,
+                'short_description' => $product->short_description ?? '',
+                'full_description' => $product->full_description ?? '',
                 'product_type' => $product->product_type,
-                'file_format' => $product->file_format,
+                'asset_type' => $product->asset_type ?? 'other',
+                'file_format' => $product->file_format ?? '',
+                'downloadable_file_size_bytes' => (int) $product->downloadable_file_size_bytes,
+                'file_size_formatted' => FileSizeFormatter::format((int) $product->downloadable_file_size_bytes),
                 'compatible_software' => implode(', ', $product->compatible_software ?? []),
                 'software_requirements' => $product->software_requirements ?? '',
                 'tags' => implode(', ', $product->tags ?? []),
-                'price_inr' => number_format($product->price_paise / 100, 2, '.', ''),
-                'sale_price_inr' => $product->sale_price_paise !== null
-                    ? number_format($product->sale_price_paise / 100, 2, '.', '')
-                    : '',
-                'is_free' => $product->is_free,
+                'metadata' => $product->metadata ?? [],
+                'is_free' => $product->isFreeAccess(),
+                'access_type' => $product->isFreeAccess() ? 'free' : 'subscription',
                 'license_type' => $product->license_type,
                 'license_terms' => $product->license_terms ?? '',
-                'thumbnail_url' => $product->thumbnail_path ? '/storage/'.ltrim($product->thumbnail_path, '/') : null,
+                'thumbnail_url' => $this->resolveThumbnailUrl($product->thumbnail_path),
+                'thumbnail_source' => $product->thumbnail_source,
                 'preview_type' => $product->preview_type,
                 'video_preview_url' => $product->video_preview_url ?? '',
-                'live_preview_url' => $product->live_preview_url ?? '',
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($m, $idx) => [
                     'index' => $idx,
                     'type' => $m['type'] ?? 'image',
@@ -220,6 +237,7 @@ class AdminProductController extends Controller
                 ])->values()->all(),
             ],
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'assetSchema' => AssetSchemaService::frontendSchema(),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
             'googleDriveFolders' => $this->safeDriveFolders($drive),
@@ -230,16 +248,17 @@ class AdminProductController extends Controller
     {
         $validated = $this->validateProduct($request, $product->id);
 
-        $slug = $this->uniqueSlug($validated['slug'] ?: $validated['title'], $product->id);
-        $isFree = (bool) ($validated['is_free'] ?? false);
-        $pricePaise = $isFree ? 0 : (int) round(((float) $validated['price_inr']) * 100);
-        $salePricePaise = (! $isFree && ! empty($validated['sale_price_inr']))
-            ? (int) round(((float) $validated['sale_price_inr']) * 100)
-            : null;
+        $slug = $this->uniqueSlug(($validated['slug'] ?? null) ?: $validated['title'], $product->id);
+        $accessType = $this->resolveAccessType($request, $validated);
+        $isFree = $accessType === 'free';
+        $assetType = $this->resolveAssetType($validated, $product->asset_type ?? 'other');
+        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $request->input('metadata', []));
 
         $thumbnailPath = $product->thumbnail_path;
+        $thumbnailSource = $product->thumbnail_source;
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
+            $thumbnailSource = 'manual';
         }
 
         $existingPreviews = $product->preview_media ?? [];
@@ -256,22 +275,25 @@ class AdminProductController extends Controller
             'category_id' => $validated['category_id'] ?: null,
             'title' => $validated['title'],
             'slug' => $slug,
-            'short_description' => $validated['short_description'],
-            'full_description' => $validated['full_description'],
-            'product_type' => $validated['product_type'],
-            'file_format' => $validated['file_format'],
+            'short_description' => $validated['short_description'] ?? '',
+            'full_description' => $validated['full_description'] ?? '',
+            'product_type' => AssetSchemaService::legacyProductType($assetType),
+            'asset_type' => $assetType,
+            'file_format' => $validated['file_format'] ?? ($product->file_format ?? ''),
             'compatible_software' => $this->parseCsvOrArray($validated['compatible_software'] ?? ''),
             'software_requirements' => $validated['software_requirements'] ?? null,
             'tags' => $this->parseCsvOrArray($validated['tags'] ?? ''),
-            'price_paise' => $pricePaise,
-            'sale_price_paise' => $salePricePaise,
+            'metadata' => $metadata,
+            'price_paise' => 0,
+            'sale_price_paise' => null,
             'is_free' => $isFree,
-            'license_type' => $validated['license_type'],
+            'access_type' => $accessType,
+            'license_type' => $validated['license_type'] ?? 'commercial',
             'license_terms' => $validated['license_terms'] ?? null,
             'thumbnail_path' => $thumbnailPath,
-            'preview_type' => $validated['preview_type'] ?? 'gallery',
+            'thumbnail_source' => $thumbnailSource,
+            'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
             'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
-            'live_preview_url' => $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null),
             'preview_media' => $mergedPreviews,
             'status' => $status,
             'published_at' => $publishedAt,
@@ -282,6 +304,9 @@ class AdminProductController extends Controller
 
         $replaceExistingFiles = (bool) $request->boolean('replace_existing_files');
         $this->storeDownloadableFiles($request, $product, $replaceExistingFiles);
+        $product->syncFileSizeCache();
+
+        app(ThumbnailGeneratorService::class)->processProduct($product);
 
         return back()->with('success', "Product \"{$product->title}\" updated.");
     }
@@ -406,11 +431,13 @@ class AdminProductController extends Controller
 
         if ($product->hasSalesOrEntitlements()) {
             $file->update(['is_active' => false]);
+            $product->syncFileSizeCache();
 
             return back()->with('info', 'File deactivated for new versions.');
         }
 
         $file->delete();
+        $product->syncFileSizeCache();
 
         return back()->with('success', 'File removed.');
     }
@@ -432,19 +459,20 @@ class AdminProductController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:255', Rule::unique('products', 'slug')->ignore($ignoreId)],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'short_description' => ['required', 'string', 'max:500'],
-            'full_description' => ['required', 'string'],
-            'product_type' => ['required', 'string', 'max:40'],
-            'file_format' => ['required', 'string', 'max:120'],
+            'short_description' => ['nullable', 'string', 'max:500'],
+            'full_description' => ['nullable', 'string'],
+            'asset_type' => ['nullable', 'string', Rule::in(AssetSchemaService::keys())],
+            'product_type' => ['nullable', 'string', 'max:40'],
+            'file_format' => ['nullable', 'string', 'max:120'],
             'compatible_software' => ['nullable', 'string', 'max:500'],
             'software_requirements' => ['nullable', 'string', 'max:1000'],
             'tags' => ['nullable', 'string', 'max:500'],
+            'metadata' => ['nullable', 'array'],
+            'access_type' => ['nullable', 'in:free,subscription'],
             'is_free' => ['boolean'],
-            'price_inr' => ['required_unless:is_free,true,1', 'nullable', 'numeric', 'min:0', 'max:1000000'],
-            'sale_price_inr' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
-            'license_type' => ['required', 'in:personal,commercial,extended,custom'],
+            'license_type' => ['nullable', 'in:personal,commercial,extended,custom'],
             'license_terms' => ['nullable', 'string', 'max:4000'],
-            'preview_type' => ['required', 'in:gallery,audio,video'],
+            'preview_type' => ['nullable', 'in:gallery,audio,video,website,font,3d,presentation'],
             'video_preview_url' => [
                 'nullable',
                 'string',
@@ -455,7 +483,6 @@ class AdminProductController extends Controller
                     }
                 },
             ],
-            'live_preview_url' => ['nullable', 'url:http,https', 'max:2048'],
             'status' => ['required', 'in:draft,scheduled,published,unpublished,archived'],
             'scheduled_for' => ['nullable', 'date'],
             'is_featured' => ['boolean'],
@@ -470,14 +497,43 @@ class AdminProductController extends Controller
         ]);
     }
 
-    private function normalizeLivePreviewUrl(?string $value): ?string
+    private function resolveAssetType(array $validated, string $fallback = 'other'): string
     {
-        if ($value === null) {
+        if (! empty($validated['asset_type'])) {
+            return $validated['asset_type'];
+        }
+
+        $legacy = $validated['product_type'] ?? '';
+        $map = [
+            'design_template' => 'graphic_template',
+            'audio' => 'music',
+            'ebook' => 'other',
+        ];
+
+        $mapped = $map[$legacy] ?? $legacy;
+
+        return in_array($mapped, AssetSchemaService::keys(), true) ? $mapped : $fallback;
+    }
+
+    private function resolveAccessType(Request $request, array $validated): string
+    {
+        if (! empty($validated['access_type'])) {
+            return $validated['access_type'] === 'free' ? 'free' : 'subscription';
+        }
+
+        return $request->boolean('is_free') ? 'free' : 'subscription';
+    }
+
+    private function resolveThumbnailUrl(?string $path): ?string
+    {
+        if (! $path) {
             return null;
         }
-        $trimmed = trim($value);
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://') || str_starts_with($path, '/')) {
+            return $path;
+        }
 
-        return $trimmed !== '' ? $trimmed : null;
+        return '/storage/'.ltrim($path, '/');
     }
 
     private function uniqueSlug(string $source, ?int $ignoreId = null): string

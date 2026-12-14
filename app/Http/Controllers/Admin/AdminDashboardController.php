@@ -7,7 +7,9 @@ use App\Models\DownloadLog;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Services\FileSizeFormatter;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -36,10 +38,18 @@ class AdminDashboardController extends Controller
         $customersCount = User::query()->where('role', 'customer')->count();
         $payingCustomersCount = User::query()->whereHas('orders', fn ($q) => $q->where('status', 'paid'))->count();
 
+        $activeSubscribersCount = Subscription::query()->usable()->count();
+        $subscriptionRevenuePaise = (int) Order::query()
+            ->where('order_type', 'subscription')
+            ->where('status', 'paid')
+            ->sum('total_paise');
+        $freeDownloadsCount = DownloadLog::query()->where('access_type', 'free')->count();
+        $paidSubDownloadsCount = DownloadLog::query()->where('access_type', 'subscription')->count();
+
         $topProducts = Product::query()
             ->with('category:id,name')
-            ->orderByDesc('sales_count')
             ->orderByDesc('download_count')
+            ->orderByDesc('sales_count')
             ->take(8)
             ->get()
             ->map(fn (Product $p): array => [
@@ -47,9 +57,10 @@ class AdminDashboardController extends Controller
                 'title' => $p->title,
                 'slug' => $p->slug,
                 'category' => $p->category?->name,
+                'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
+                'file_size_formatted' => FileSizeFormatter::format((int) $p->downloadable_file_size_bytes),
                 'sales_count' => $p->sales_count,
                 'download_count' => $p->download_count,
-                'effective_price_paise' => $p->effectivePricePaise(),
                 'status' => $p->status,
             ]);
 
@@ -86,6 +97,10 @@ class AdminDashboardController extends Controller
                 'refunded_orders_count' => $refundedOrdersCount,
                 'total_units_sold' => $totalUnitsSold,
                 'total_downloads_count' => $totalDownloadsCount,
+                'free_downloads_count' => $freeDownloadsCount,
+                'paid_subscription_downloads_count' => $paidSubDownloadsCount,
+                'active_subscribers_count' => $activeSubscribersCount,
+                'subscription_revenue_paise' => $subscriptionRevenuePaise,
                 'total_products_count' => $totalProductsCount,
                 'published_products_count' => $publishedProductsCount,
                 'total_users_count' => $totalUsersCount,

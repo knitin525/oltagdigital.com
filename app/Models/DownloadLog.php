@@ -14,6 +14,10 @@ class DownloadLog extends Model
         'product_id',
         'product_file_id',
         'order_id',
+        'subscription_id',
+        'access_type',
+        'credits_deducted',
+        'file_size_bytes',
         'ip_address',
         'user_agent',
         'downloaded_at',
@@ -22,7 +26,9 @@ class DownloadLog extends Model
     protected function casts(): array
     {
         return [
-            'downloaded_at' => 'datetime',
+            'credits_deducted' => 'integer',
+        'file_size_bytes' => 'integer',
+        'downloaded_at' => 'datetime',
         ];
     }
 
@@ -44,5 +50,10 @@ class DownloadLog extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class);
     }
 }

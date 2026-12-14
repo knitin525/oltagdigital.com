@@ -1,8 +1,9 @@
 import React from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     CheckCircle2,
     Clock,
+    Crown,
     Download,
     FileText,
     IndianRupee,
@@ -10,6 +11,7 @@ import {
     Package,
     Receipt,
     ShoppingBag,
+    Zap,
 } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { formatBytes, formatDate, formatInr } from '@/lib/format';
@@ -99,7 +101,16 @@ export default function CustomerDashboard({
     supportQueries: SupportQueryRow[];
     highlightedOrder?: string | null;
 }) {
-    const { auth } = usePage<SharedProps>().props;
+    const { auth, subscriptionQuota } = usePage<SharedProps>().props;
+    const quotaPercent =
+        subscriptionQuota && subscriptionQuota.download_limit > 0
+            ? Math.min(
+                  100,
+                  Math.round(
+                      (subscriptionQuota.downloads_used / subscriptionQuota.download_limit) * 100
+                  )
+              )
+            : 0;
 
     return (
         <StorefrontLayout>
@@ -149,6 +160,132 @@ export default function CustomerDashboard({
                             Browse Store
                         </Link>
                     </div>
+                </div>
+
+                {/* Subscription & Download Quota Card */}
+                <div className="rounded-2xl bg-white border border-zinc-200 p-6 shadow-xs">
+                    {subscriptionQuota?.has_active_subscription && subscriptionQuota.plan ? (
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-4">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-11 h-11 rounded-xl bg-emerald-50 text-[#28A745] flex items-center justify-center">
+                                        <Crown className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h2 className="font-display font-bold text-lg text-zinc-900">
+                                                Your Plan: {subscriptionQuota.plan.name}
+                                            </h2>
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold capitalize">
+                                                {subscriptionQuota.status}
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-zinc-500 mt-0.5">
+                                            {subscriptionQuota.reset_date
+                                                ? `Reset Date: ${formatDate(subscriptionQuota.reset_date)}`
+                                                : 'No periodic reset'}
+                                            {subscriptionQuota.ends_at
+                                                ? ` • Renewal / Expiry: ${formatDate(subscriptionQuota.ends_at)}`
+                                                : ''}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-2.5">
+                                    <Link
+                                        href="/pricing"
+                                        className="px-4 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white text-xs font-semibold"
+                                    >
+                                        Upgrade Plan
+                                    </Link>
+                                    {subscriptionQuota.status === 'active' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (
+                                                    window.confirm(
+                                                        'Cancel auto-renewal? You will keep access until the end of your current period.'
+                                                    )
+                                                ) {
+                                                    router.post('/subscriptions/cancel');
+                                                }
+                                            }}
+                                            className="px-3.5 py-2 rounded-xl border border-zinc-300 hover:bg-zinc-50 text-xs font-semibold text-zinc-700"
+                                        >
+                                            Cancel Subscription
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                                <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
+                                    <div className="text-xs text-zinc-500">Downloads Used</div>
+                                    <div className="font-display font-bold text-xl text-zinc-900 mt-0.5">
+                                        {subscriptionQuota.downloads_used} /{' '}
+                                        {subscriptionQuota.download_limit === 0
+                                            ? '∞'
+                                            : subscriptionQuota.download_limit}
+                                    </div>
+                                </div>
+                                <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                                    <div className="text-xs text-zinc-600">Downloads Remaining</div>
+                                    <div className="font-display font-bold text-xl text-[#28A745] mt-0.5">
+                                        {subscriptionQuota.downloads_remaining === null
+                                            ? 'Unlimited'
+                                            : subscriptionQuota.downloads_remaining}
+                                    </div>
+                                </div>
+                                <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
+                                    <div className="text-xs text-zinc-500">Reset Date</div>
+                                    <div className="font-display font-bold text-base text-zinc-900 mt-1">
+                                        {formatDate(subscriptionQuota.reset_date)}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {subscriptionQuota.download_limit > 0 && (
+                                <div className="space-y-1.5">
+                                    <div className="w-full h-2.5 rounded-full bg-zinc-100 overflow-hidden">
+                                        <div
+                                            className={`h-full rounded-full transition-all ${
+                                                subscriptionQuota.is_exhausted
+                                                    ? 'bg-amber-500'
+                                                    : 'bg-[#28A745]'
+                                            }`}
+                                            style={{ width: `${quotaPercent}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="w-11 h-11 rounded-xl bg-zinc-100 text-zinc-500 flex items-center justify-center">
+                                    <Zap className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h2 className="font-display font-bold text-lg text-zinc-900">
+                                        {subscriptionQuota?.status === 'expired'
+                                            ? 'Your Subscription Has Expired'
+                                            : 'No Active Subscription'}
+                                    </h2>
+                                    <p className="text-xs text-zinc-500 mt-0.5">
+                                        Subscribe to a plan to unlock all premium digital assets and monthly download credits.
+                                    </p>
+                                </div>
+                            </div>
+                            <Link
+                                href="/pricing"
+                                className="px-5 py-2.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white text-xs font-bold shrink-0"
+                            >
+                                {subscriptionQuota?.status === 'expired'
+                                    ? 'Renew Subscription'
+                                    : 'View Subscription Plans'}
+                            </Link>
+                        </div>
+                    )}
                 </div>
 
                 {/* Account Summary Metrics */}

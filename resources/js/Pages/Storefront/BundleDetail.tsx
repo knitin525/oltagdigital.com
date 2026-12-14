@@ -84,8 +84,8 @@ export default function BundleDetail({ bundle }: BundleDetailProps) {
                                                 </div>
                                             </div>
                                         </div>
-                                        <span className="text-xs font-mono text-zinc-600 shrink-0">
-                                            {formatPrice(p.effective_price_paise)}
+                                        <span className="text-xs font-mono text-[#28A745] font-semibold shrink-0">
+                                            {p.is_free ? 'Free' : 'Subscription'}
                                         </span>
                                     </Link>
                                 ))}

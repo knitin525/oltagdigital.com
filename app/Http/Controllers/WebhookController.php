@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\PaymentWebhookEvent;
+use App\Models\Subscription;
+use App\Models\SubscriptionPlan;
 use App\Services\OrderFulfillmentService;
 use App\Services\RazorpayService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,7 +17,8 @@ class WebhookController extends Controller
     public function razorpay(
         Request $request,
         RazorpayService $razorpay,
-        OrderFulfillmentService $fulfillment
+        OrderFulfillmentService $fulfillment,
+        SubscriptionService $subscriptions
     ): JsonResponse {
         $rawPayload = $request->getContent();
         $signature = $request->header('X-Razorpay-Signature');
@@ -61,13 +65,44 @@ class WebhookController extends Controller
         }
 
         if ($order) {
-            if (in_array($eventType, ['payment.captured', 'order.paid'], true)) {
-                $fulfillment->markOrderAsPaid($order, $razorpayPaymentId, null, 'razorpay');
-            } elseif ($eventType === 'payment.failed') {
-                $reason = $paymentEntity['error_description'] ?? 'Payment failed via Razorpay webhook.';
-                $fulfillment->markOrderAsFailed($order, $reason);
-            } elseif (in_array($eventType, ['refund.processed', 'payment.refunded'], true)) {
-                $fulfillment->markOrderAsRefunded($order);
+            if ($order->order_type === 'subscription' && $order->subscription_plan_id) {
+                if (in_array($eventType, ['payment.captured', 'order.paid'], true) && ! $order->isPaid()) {
+                    $order->update([
+                        'status' => 'paid',
+                        'razorpay_payment_id' => $razorpayPaymentId ?? $order->razorpay_payment_id,
+                        'paid_at' => now(),
+                    ]);
+                    $plan = SubscriptionPlan::find($order->subscription_plan_id);
+                    if ($plan && $order->user) {
+                        $subscriptions->activatePlanForUser($order->user, $plan, [
+                            'razorpay_order_id' => $order->razorpay_order_id,
+                            'razorpay_payment_id' => $razorpayPaymentId,
+                            'amount_paid_paise' => $order->total_paise,
+                            'metadata' => ['order_number' => $order->order_number, 'via' => 'webhook'],
+                        ]);
+                    }
+                } elseif ($eventType === 'payment.failed') {
+                    $order->update([
+                        'status' => 'failed',
+                        'failure_reason' => $paymentEntity['error_description'] ?? 'Payment failed via Razorpay webhook.',
+                    ]);
+                } elseif (in_array($eventType, ['refund.processed', 'payment.refunded'], true)) {
+                    $order->update(['status' => 'refunded', 'refunded_at' => now()]);
+                    if ($order->razorpay_order_id) {
+                        Subscription::query()
+                            ->where('razorpay_order_id', $order->razorpay_order_id)
+                            ->update(['status' => 'expired', 'ends_at' => now()]);
+                    }
+                }
+            } else {
+                if (in_array($eventType, ['payment.captured', 'order.paid'], true)) {
+                    $fulfillment->markOrderAsPaid($order, $razorpayPaymentId, null, 'razorpay');
+                } elseif ($eventType === 'payment.failed') {
+                    $reason = $paymentEntity['error_description'] ?? 'Payment failed via Razorpay webhook.';
+                    $fulfillment->markOrderAsFailed($order, $reason);
+                } elseif (in_array($eventType, ['refund.processed', 'payment.refunded'], true)) {
+                    $fulfillment->markOrderAsRefunded($order);
+                }
             }
         }
 

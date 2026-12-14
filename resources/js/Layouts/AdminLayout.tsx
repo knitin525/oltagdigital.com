@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    Activity,
+    CreditCard,
     ExternalLink,
     FolderTree,
     Layers,
@@ -9,12 +11,11 @@ import {
     Menu,
     Package,
     PackagePlus,
-    Receipt,
     Settings,
     ShieldCheck,
     Sparkles,
     Tag,
-    Users,
+    UserCheck,
     X,
 } from 'lucide-react';
 import type { SharedProps } from '@/types';
@@ -28,10 +29,11 @@ const navItems = [
     { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
     { href: '/admin/products/create', label: 'Add Product', icon: PackagePlus, highlight: true },
     { href: '/admin/products', label: 'Manage Products', icon: Package },
-    { href: '/admin/orders', label: 'Orders & Payments', icon: Receipt },
-    { href: '/admin/users', label: 'Users & Activity', icon: Users },
-    { href: '/admin/bundles', label: 'Bundles', icon: Layers },
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
+    { href: '/admin/subscription-plans', label: 'Subscription Plans', icon: CreditCard },
+    { href: '/admin/subscribers', label: 'Subscribers', icon: UserCheck },
+    { href: '/admin/downloads', label: 'Downloads & Activity', icon: Activity },
+    { href: '/admin/bundles', label: 'Bundles', icon: Layers },
     { href: '/admin/coupons', label: 'Coupons', icon: Tag },
     { href: '/admin/collections', label: 'Homepage Collections', icon: Sparkles },
     { href: '/admin/security', label: 'Security & Logs', icon: ShieldCheck },

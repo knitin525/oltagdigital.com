@@ -20,16 +20,22 @@ class Product extends Model
         'short_description',
         'full_description',
         'product_type',
+        'asset_type',
         'file_format',
+        'downloadable_file_size_bytes',
         'compatible_software',
         'software_requirements',
         'tags',
+        'metadata',
         'price_paise',
         'sale_price_paise',
         'is_free',
+        'access_type',
         'license_type',
         'license_terms',
         'thumbnail_path',
+        'thumbnail_source',
+        'thumbnail_generated_at',
         'preview_type',
         'video_preview_url',
         'live_preview_url',
@@ -49,14 +55,17 @@ class Product extends Model
         return [
             'compatible_software' => 'array',
             'tags' => 'array',
+            'metadata' => 'array',
             'preview_media' => 'array',
             'price_paise' => 'integer',
             'sale_price_paise' => 'integer',
+            'downloadable_file_size_bytes' => 'integer',
             'is_free' => 'boolean',
             'is_featured' => 'boolean',
             'is_demo' => 'boolean',
             'published_at' => 'datetime',
             'scheduled_for' => 'datetime',
+            'thumbnail_generated_at' => 'datetime',
             'download_count' => 'integer',
             'sales_count' => 'integer',
         ];
@@ -114,22 +123,40 @@ class Product extends Model
             && $this->scheduled_for->lte(now());
     }
 
+    public function isFreeAccess(): bool
+    {
+        return $this->access_type === 'free' || ($this->access_type === null && $this->is_free);
+    }
+
+    public function requiresSubscription(): bool
+    {
+        return ! $this->isFreeAccess();
+    }
+
     public function effectivePricePaise(): int
     {
-        if ($this->is_free) {
-            return 0;
-        }
-
-        if ($this->sale_price_paise !== null && $this->sale_price_paise < $this->price_paise) {
-            return $this->sale_price_paise;
-        }
-
-        return $this->price_paise;
+        return 0;
     }
 
     public function totalSizeBytes(): int
     {
+        if ($this->relationLoaded('activeFiles')) {
+            return (int) $this->activeFiles->sum('size_bytes');
+        }
+
+        if ($this->downloadable_file_size_bytes > 0) {
+            return (int) $this->downloadable_file_size_bytes;
+        }
+
         return (int) $this->activeFiles()->sum('size_bytes');
+    }
+
+    public function syncFileSizeCache(): int
+    {
+        $total = (int) $this->activeFiles()->sum('size_bytes');
+        $this->forceFill(['downloadable_file_size_bytes' => $total])->saveQuietly();
+
+        return $total;
     }
 
     public function hasSalesOrEntitlements(): bool

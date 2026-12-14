@@ -10,26 +10,23 @@ use App\Models\HomepageCollection;
 use App\Models\Product;
 use App\Models\SupportQuery;
 use App\Services\AdSenseService;
+use App\Services\AssetSchemaService;
+use App\Services\FileSizeFormatter;
 use App\Services\SecurityAuditService;
+use App\Services\SubscriptionService;
 use App\Services\TurnstileService;
 use App\Services\VideoPreviewService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class StorefrontController extends Controller
 {
-    public function home(Request $request): Response
+    public function home(): Response
     {
-        $user = $request->user();
-        $ownedIds = $user
-            ? $user->entitlements()->active()->pluck('product_id')->all()
-            : [];
-
         $categories = Category::query()
             ->active()
             ->withCount(['products' => fn ($q) => $q->published()])
@@ -38,32 +35,19 @@ class StorefrontController extends Controller
         $featuredProducts = Product::query()
             ->published()
             ->where('is_featured', true)
-            ->with(['category:id,name,slug', 'activeFiles'])
+            ->with(['category:id,name,slug'])
             ->latest('published_at')
             ->take(8)
             ->get()
-            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
+            ->map(fn (Product $p) => $this->serializeProductCard($p));
 
         $newArrivals = Product::query()
             ->published()
-            ->with(['category:id,name,slug', 'activeFiles'])
+            ->with(['category:id,name,slug'])
             ->latest('published_at')
             ->take(8)
             ->get()
-            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
-
-        $audioTracks = Product::query()
-            ->published()
-            ->where(function ($q) {
-                $q->where('product_type', 'audio_pack')
-                    ->orWhere('preview_type', 'audio')
-                    ->orWhereHas('category', fn ($cq) => $cq->where('slug', 'audio-packs'));
-            })
-            ->with(['category:id,name,slug', 'activeFiles'])
-            ->latest('published_at')
-            ->take(6)
-            ->get()
-            ->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
+            ->map(fn (Product $p) => $this->serializeProductCard($p));
 
         $featuredBundles = Bundle::query()
             ->published()
@@ -77,21 +61,20 @@ class StorefrontController extends Controller
         $collections = HomepageCollection::query()
             ->where('is_active', true)
             ->orderBy('sort_order')
-            ->with(['products' => fn ($q) => $q->published()->with(['category:id,name,slug', 'activeFiles'])->take(4)])
+            ->with(['products' => fn ($q) => $q->published()->with('category:id,name,slug')->take(4)])
             ->get()
             ->map(fn (HomepageCollection $c) => [
                 'id' => $c->id,
                 'title' => $c->title,
                 'slug' => $c->slug,
                 'subtitle' => $c->subtitle,
-                'products' => $c->products->map(fn (Product $p) => $this->serializeProductCard($p, $ownedIds)),
+                'products' => $c->products->map(fn (Product $p) => $this->serializeProductCard($p)),
             ]);
 
         return Inertia::render('Storefront/Home', [
             'categories' => $categories,
             'featuredProducts' => $featuredProducts,
             'newArrivals' => $newArrivals,
-            'audioTracks' => $audioTracks,
             'featuredBundles' => $featuredBundles,
             'collections' => $collections,
         ]);
@@ -101,48 +84,15 @@ class StorefrontController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
         $categorySlug = trim((string) $request->query('category', ''));
-        $priceFilter = trim((string) $request->query('price', ''));
+        $accessFilter = trim((string) $request->query('access', $request->query('price', '')));
+        $assetType = trim((string) $request->query('asset_type', ''));
         $format = trim((string) $request->query('format', ''));
         $software = trim((string) $request->query('software', ''));
         $sort = trim((string) $request->query('sort', 'newest'));
 
-        $effectivePaiseExpr = 'CASE WHEN is_free = 1 THEN 0 ELSE COALESCE(sale_price_paise, price_paise) END';
-        $publishedPaise = Product::query()
-            ->published()
-            ->selectRaw("{$effectivePaiseExpr} as effective_paise")
-            ->pluck('effective_paise')
-            ->map(fn ($v) => (int) $v);
-
-        $maxRupees = (int) ceil(((int) ($publishedPaise->max() ?? 0)) / 100);
-        $sliderMax = max(2000, (int) (ceil($maxRupees / 500) * 500));
-        $sliderStep = $sliderMax <= 3000 ? 50 : 100;
-
-        $bucketCount = 10;
-        $histogram = array_fill(0, $bucketCount, 0);
-        foreach ($publishedPaise as $paise) {
-            $rupees = $paise / 100;
-            $idx = (int) floor(($rupees / $sliderMax) * $bucketCount);
-            $idx = max(0, min($bucketCount - 1, $idx));
-            $histogram[$idx]++;
-        }
-
-        $minPriceRaw = $request->query('min_price');
-        $maxPriceRaw = $request->query('max_price');
-        $minPrice = is_numeric($minPriceRaw) && (int) $minPriceRaw >= 0 ? (int) $minPriceRaw : null;
-        $maxPrice = is_numeric($maxPriceRaw) && (int) $maxPriceRaw >= 0 ? (int) $maxPriceRaw : null;
-
-        if ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice) {
-            [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
-        }
-
-        $user = $request->user();
-        $ownedIds = $user
-            ? $user->entitlements()->active()->pluck('product_id')->all()
-            : [];
-
         $query = Product::query()
             ->published()
-            ->with(['category:id,name,slug', 'activeFiles']);
+            ->with(['category:id,name,slug']);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -157,24 +107,16 @@ class StorefrontController extends Controller
             $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
         }
 
-        if ($minPrice !== null || $maxPrice !== null) {
-            if ($minPrice !== null && $minPrice > 0) {
-                $query->whereRaw("{$effectivePaiseExpr} >= ?", [$minPrice * 100]);
-            }
-            if ($maxPrice !== null && $maxPrice < $sliderMax) {
-                $query->whereRaw("{$effectivePaiseExpr} <= ?", [$maxPrice * 100]);
-            }
-        } elseif ($priceFilter === 'free') {
-            $query->where('is_free', true);
-        } elseif ($priceFilter === 'under_500') {
-            $query->where('is_free', false)
-                ->whereRaw('COALESCE(sale_price_paise, price_paise) < ?', [50000]);
-        } elseif ($priceFilter === '500_1500') {
-            $query->where('is_free', false)
-                ->whereRaw('COALESCE(sale_price_paise, price_paise) BETWEEN ? AND ?', [50000, 150000]);
-        } elseif ($priceFilter === 'above_1500') {
-            $query->where('is_free', false)
-                ->whereRaw('COALESCE(sale_price_paise, price_paise) > ?', [150000]);
+        if ($accessFilter === 'free') {
+            $query->where(function ($q) {
+                $q->where('access_type', 'free')->orWhere('is_free', true);
+            });
+        } elseif ($accessFilter === 'subscription') {
+            $query->where('access_type', '!=', 'free')->where('is_free', false);
+        }
+
+        if ($assetType !== '') {
+            $query->where('asset_type', $assetType);
         }
 
         if ($format !== '') {
@@ -189,14 +131,12 @@ class StorefrontController extends Controller
         }
 
         match ($sort) {
-            'price_asc' => $query->orderByRaw("{$effectivePaiseExpr} ASC"),
-            'price_desc' => $query->orderByRaw("{$effectivePaiseExpr} DESC"),
-            'popular' => $query->orderByDesc('sales_count')->orderByDesc('download_count'),
+            'popular' => $query->orderByDesc('download_count')->orderByDesc('sales_count'),
             default => $query->latest('published_at')->latest('id'),
         };
 
         $products = $query->paginate(16)->withQueryString()->through(
-            fn (Product $p) => $this->serializeProductCard($p, $ownedIds)
+            fn (Product $p) => $this->serializeProductCard($p)
         );
 
         $categories = Category::query()
@@ -204,106 +144,26 @@ class StorefrontController extends Controller
             ->withCount(['products' => fn ($q) => $q->published()])
             ->get();
 
-        $formats = ['PSD', 'AI', 'SVG', 'PNG', 'HTML', 'CSS', 'JS', 'React', 'Tailwind', 'Laravel', 'Next.js', 'WordPress', 'WAV', 'MP3', 'PDF', 'EPUB', 'MP4', 'PRPROJ', 'FIG'];
-        $softwares = ['Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'HTML5 / CSS3', 'Tailwind CSS', 'React / Next.js', 'Laravel', 'WordPress', 'Adobe Premiere Pro', 'After Effects', 'Ableton Live', 'Lightroom', 'Any PDF Reader'];
-
-        $resolvedMin = $minPrice ?? match ($priceFilter) {
-            '500_1500' => 500,
-            'above_1500' => 1500,
-            default => 0,
-        };
-        $resolvedMax = $maxPrice ?? match ($priceFilter) {
-            'free' => 0,
-            'under_500' => 500,
-            '500_1500' => 1500,
-            default => $sliderMax,
-        };
+        $formats = ['PSD', 'AI', 'SVG', 'PNG', 'JPG', 'WAV', 'MP3', 'PDF', 'MP4', 'AEP', 'PPTX', 'FIG', 'TTF', 'GLB', 'ZIP'];
+        $softwares = ['Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'Adobe Premiere Pro', 'After Effects', 'PowerPoint', 'Lightroom', 'Blender'];
 
         return Inertia::render('Storefront/Explore', [
             'products' => $products,
             'categories' => $categories,
+            'assetTypes' => collect(AssetSchemaService::ASSET_TYPES)->map(fn ($cfg, $key) => [
+                'key' => $key,
+                'label' => $cfg['label'],
+            ])->values()->all(),
             'formats' => $formats,
             'softwares' => $softwares,
-            'priceBounds' => [
-                'min' => 0,
-                'max' => $sliderMax,
-                'step' => $sliderStep,
-                'histogram' => $histogram,
-            ],
             'filters' => [
                 'q' => $search,
                 'category' => $categorySlug,
-                'price' => $priceFilter,
-                'min_price' => $minPrice !== null || $priceFilter !== '' ? (string) $resolvedMin : '',
-                'max_price' => $maxPrice !== null || $priceFilter !== '' ? (string) min($sliderMax, $resolvedMax) : '',
+                'access' => $accessFilter,
+                'asset_type' => $assetType,
                 'format' => $format,
                 'software' => $software,
                 'sort' => $sort,
-            ],
-        ]);
-    }
-
-    public function audio(Request $request): Response
-    {
-        $search = trim((string) $request->query('q', ''));
-        $tag = trim((string) $request->query('tag', ''));
-        $price = trim((string) $request->query('price', ''));
-        $user = $request->user();
-        $ownedIds = $user
-            ? $user->entitlements()->active()->pluck('product_id')->all()
-            : [];
-
-        $baseQuery = Product::query()
-            ->published()
-            ->where(function ($q) {
-                $q->where('product_type', 'audio_pack')
-                    ->orWhere('preview_type', 'audio')
-                    ->orWhereHas('category', fn ($cq) => $cq->where('slug', 'audio-packs'));
-            });
-
-        $availableTags = (clone $baseQuery)
-            ->pluck('tags')
-            ->flatten()
-            ->map(fn ($t) => trim((string) $t))
-            ->filter()
-            ->unique()
-            ->take(12)
-            ->values()
-            ->all();
-
-        $query = (clone $baseQuery)->with(['category:id,name,slug', 'activeFiles']);
-
-        if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('short_description', 'like', "%{$search}%")
-                    ->orWhere('file_format', 'like', "%{$search}%")
-                    ->orWhere('tags', 'like', "%{$search}%");
-            });
-        }
-
-        if ($tag !== '') {
-            $query->where('tags', 'like', "%{$tag}%");
-        }
-
-        if ($price === 'free') {
-            $query->where('is_free', true);
-        }
-
-        $tracks = $query
-            ->latest('published_at')
-            ->latest('id')
-            ->paginate(20)
-            ->withQueryString()
-            ->through(fn (Product $p) => $this->serializeProductCard($p, $ownedIds));
-
-        return Inertia::render('Storefront/Audio', [
-            'tracks' => $tracks,
-            'availableTags' => $availableTags,
-            'filters' => [
-                'q' => $search,
-                'tag' => $tag,
-                'price' => $price,
             ],
         ]);
     }
@@ -357,7 +217,7 @@ class StorefrontController extends Controller
         ]);
     }
 
-    public function productShow(Request $request, string $slug): Response
+    public function productShow(Request $request, string $slug, SubscriptionService $subscriptions): Response
     {
         $user = $request->user();
         $isAdminPreview = $user && $user->isAdmin() && $request->boolean('preview');
@@ -377,6 +237,29 @@ class StorefrontController extends Controller
                 ->exists();
         }
 
+        $totalSizeBytes = (int) $product->activeFiles->sum('size_bytes');
+        $hasFiles = $product->activeFiles->isNotEmpty();
+        $quota = $subscriptions->getUserQuotaSummary($user);
+
+        $downloadState = 'unavailable';
+        if ($hasFiles) {
+            if ($product->isFreeAccess()) {
+                $downloadState = 'free';
+            } elseif ($user && ($user->isAdmin() || $alreadyOwned)) {
+                $downloadState = 'eligible';
+            } elseif (! $user) {
+                $downloadState = 'subscribe_required';
+            } elseif ($quota['status'] === 'expired') {
+                $downloadState = 'expired';
+            } elseif (! $quota['has_active_subscription']) {
+                $downloadState = 'subscribe_required';
+            } elseif ($quota['is_exhausted']) {
+                $downloadState = 'quota_exhausted';
+            } else {
+                $downloadState = 'eligible';
+            }
+        }
+
         $related = Product::query()
             ->published()
             ->where('id', '!=', $product->id)
@@ -386,32 +269,28 @@ class StorefrontController extends Controller
             ->get()
             ->map(fn (Product $p) => $this->serializeProductCard($p));
 
-        $isFreeAudio = $product->isLiveOnStorefront()
-            && $product->effectivePricePaise() === 0
-            && ($product->product_type === 'audio_pack' || $product->preview_type === 'audio');
-
         return Inertia::render('Storefront/ProductDetail', [
             'product' => [
                 'id' => $product->id,
                 'title' => $product->title,
                 'slug' => $product->slug,
-                'short_description' => $product->short_description,
-                'full_description' => $product->full_description,
+                'short_description' => $product->short_description ?? '',
+                'full_description' => $product->full_description ?? '',
                 'product_type' => $product->product_type,
-                'file_format' => $product->file_format,
+                'asset_type' => $product->asset_type ?? 'other',
+                'asset_type_label' => AssetSchemaService::labelFor($product->asset_type ?? 'other'),
+                'file_format' => $product->file_format ?? '',
                 'compatible_software' => $product->compatible_software ?? [],
                 'software_requirements' => $product->software_requirements,
                 'tags' => $product->tags ?? [],
-                'price_paise' => $product->price_paise,
-                'sale_price_paise' => $product->sale_price_paise,
-                'effective_price_paise' => $product->effectivePricePaise(),
-                'is_free' => $product->is_free,
+                'metadata' => $product->metadata ?? [],
+                'is_free' => $product->isFreeAccess(),
+                'access_type' => $product->isFreeAccess() ? 'free' : 'subscription',
                 'license_type' => $product->license_type,
                 'license_terms' => $product->license_terms,
                 'thumbnail_url' => $this->publicUrl($product->thumbnail_path),
                 'preview_type' => $product->preview_type,
                 'video_preview' => VideoPreviewService::toFrontendPayload($product->video_preview_url),
-                'live_preview_url' => $product->live_preview_url,
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
                     'type' => $item['type'] ?? 'image',
                     'url' => $this->publicUrl($item['path'] ?? null),
@@ -419,29 +298,21 @@ class StorefrontController extends Controller
                 ])->filter(fn ($m) => ! empty($m['url']))->values()->all(),
                 'status' => $product->status,
                 'version' => $product->version,
+                'download_count' => $product->download_count,
                 'is_demo' => $product->is_demo,
                 'category' => $product->category,
                 'files' => $product->activeFiles->map(fn ($f) => [
                     'id' => $f->id,
                     'display_name' => $f->display_name,
+                    'mime_type' => $f->mime_type,
                     'size_bytes' => $f->size_bytes,
+                    'size_formatted' => FileSizeFormatter::format((int) $f->size_bytes),
                     'version' => $f->version,
-                    'download_url' => $alreadyOwned
-                        ? URL::temporarySignedRoute(
-                            'downloads.file',
-                            now()->addMinutes(30),
-                            ['product' => $product->id, 'file' => $f->id]
-                        )
-                        : ($isFreeAudio
-                            ? URL::temporarySignedRoute(
-                                'downloads.audio-free',
-                                now()->addMinutes(30),
-                                ['product' => $product->id, 'file' => $f->id]
-                            )
-                            : null),
                 ]),
-                'total_size_bytes' => (int) $product->activeFiles->sum('size_bytes'),
+                'total_size_bytes' => $totalSizeBytes,
+                'file_size_formatted' => FileSizeFormatter::format($totalSizeBytes),
             ],
+            'downloadState' => $downloadState,
             'alreadyOwned' => $alreadyOwned,
             'isAdminPreview' => $isAdminPreview,
             'relatedProducts' => $related,
@@ -645,54 +516,27 @@ class StorefrontController extends Controller
         return back()->with('success', 'Your query has been sent! We have emailed a confirmation and will reply soon.');
     }
 
-    private function serializeProductCard(Product $p, array $ownedProductIds = []): array
+    private function serializeProductCard(Product $p): array
     {
-        $audioPreview = collect($p->preview_media ?? [])->first(
-            fn ($item) => ($item['type'] ?? '') === 'audio' && ! empty($item['path'])
-        );
-        $isOwned = in_array($p->id, $ownedProductIds, true);
-        $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
-
-        $isFreeAudio = $p->effectivePricePaise() === 0
-            && ($p->product_type === 'audio_pack' || $p->preview_type === 'audio');
-
-        $downloadUrl = null;
-        if ($firstFile) {
-            if ($isOwned) {
-                $downloadUrl = URL::temporarySignedRoute(
-                    'downloads.file',
-                    now()->addMinutes(30),
-                    ['product' => $p->id, 'file' => $firstFile->id]
-                );
-            } elseif ($isFreeAudio) {
-                $downloadUrl = URL::temporarySignedRoute(
-                    'downloads.audio-free',
-                    now()->addMinutes(30),
-                    ['product' => $p->id, 'file' => $firstFile->id]
-                );
-            }
-        }
+        $sizeBytes = (int) $p->downloadable_file_size_bytes;
 
         return [
             'id' => $p->id,
             'title' => $p->title,
             'slug' => $p->slug,
-            'short_description' => $p->short_description,
+            'short_description' => $p->short_description ?? '',
             'product_type' => $p->product_type,
-            'file_format' => $p->file_format,
-            'price_paise' => $p->price_paise,
-            'sale_price_paise' => $p->sale_price_paise,
-            'effective_price_paise' => $p->effectivePricePaise(),
-            'is_free' => $p->is_free,
+            'asset_type' => $p->asset_type ?? 'other',
+            'asset_type_label' => AssetSchemaService::labelFor($p->asset_type ?? 'other'),
+            'file_format' => $p->file_format ?? '',
+            'file_size_bytes' => $sizeBytes,
+            'file_size_formatted' => FileSizeFormatter::format($sizeBytes),
+            'is_free' => $p->isFreeAccess(),
+            'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
             'is_featured' => $p->is_featured,
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
             'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
-            'live_preview_url' => $p->live_preview_url,
-            'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
-            'tags' => array_slice($p->tags ?? [], 0, 3),
-            'is_owned' => $isOwned,
-            'download_url' => $downloadUrl,
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             'category' => $p->category ? [
                 'id' => $p->category->id,

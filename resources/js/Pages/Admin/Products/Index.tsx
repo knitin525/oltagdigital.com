@@ -2,19 +2,21 @@ import React, { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import { Copy, Edit, Eye, PackagePlus, Search, Star, Trash2 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
-import { formatDate, formatInr } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 
 interface AdminProductRow {
     id: number;
     title: string;
     slug: string;
     category: string | null;
+    asset_type_label: string;
+    access_type: 'free' | 'subscription';
+    file_size_formatted: string;
     status: string;
     is_trashed: boolean;
     is_featured: boolean;
     is_free: boolean;
     is_demo: boolean;
-    effective_price_paise: number;
     sales_count: number;
     download_count: number;
     has_sales: boolean;
@@ -118,8 +120,8 @@ export default function AdminProductsIndex({ products, categories, filters }: Pr
                             className="rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs text-zinc-800"
                         >
                             <option value="updated_desc">Last Updated</option>
-                            <option value="sales_desc">Most Sales</option>
-                            <option value="price_desc">Highest Price</option>
+                            <option value="downloads_desc">Most Downloads</option>
+                            <option value="size_desc">Largest File Size</option>
                             <option value="title_asc">Title A–Z</option>
                         </select>
 
@@ -138,9 +140,9 @@ export default function AdminProductsIndex({ products, categories, filters }: Pr
                             <tr>
                                 <th className="px-4 py-3">Product</th>
                                 <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3">Category</th>
-                                <th className="px-4 py-3">Price</th>
-                                <th className="px-4 py-3">Sales / DL</th>
+                                <th className="px-4 py-3">Type / Category</th>
+                                <th className="px-4 py-3">Access</th>
+                                <th className="px-4 py-3">File Size / DL</th>
                                 <th className="px-4 py-3">Updated</th>
                                 <th className="px-4 py-3 text-right">Actions</th>
                             </tr>
@@ -187,12 +189,24 @@ export default function AdminProductsIndex({ products, categories, filters }: Pr
                                             {p.status}
                                         </span>
                                     </td>
-                                    <td className="px-4 py-3 text-xs text-zinc-600">{p.category || '—'}</td>
-                                    <td className="px-4 py-3 text-xs font-semibold text-zinc-900">
-                                        {formatInr(p.effective_price_paise)}
+                                    <td className="px-4 py-3 text-xs text-zinc-600">
+                                        <div className="font-medium text-zinc-800">{p.asset_type_label}</div>
+                                        <div className="text-zinc-500">{p.category || '—'}</div>
+                                    </td>
+                                    <td className="px-4 py-3 text-xs">
+                                        {p.access_type === 'free' ? (
+                                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                                                Free
+                                            </span>
+                                        ) : (
+                                            <span className="px-2.5 py-0.5 rounded-full bg-zinc-900 text-white font-semibold">
+                                                Subscription
+                                            </span>
+                                        )}
                                     </td>
                                     <td className="px-4 py-3 text-xs text-zinc-600">
-                                        {p.sales_count} / {p.download_count}
+                                        <div className="font-mono text-zinc-800">{p.file_size_formatted}</div>
+                                        <div className="text-zinc-500">{p.download_count} downloads</div>
                                     </td>
                                     <td className="px-4 py-3 text-xs text-zinc-500">
                                         {formatDate(p.updated_at)}

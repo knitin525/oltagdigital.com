@@ -63,6 +63,20 @@ class User extends Authenticatable
         return $this->hasMany(DownloadLog::class);
     }
 
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class);
+    }
+
+    public function activeSubscription(): ?Subscription
+    {
+        return $this->subscriptions()
+            ->with('plan')
+            ->usable()
+            ->latest('starts_at')
+            ->first();
+    }
+
     public function supportQueries(): HasMany
     {
         return $this->hasMany(SupportQuery::class);

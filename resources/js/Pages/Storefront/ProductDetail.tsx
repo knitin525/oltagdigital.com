@@ -1,24 +1,39 @@
 import React, { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    AlertCircle,
+    ArrowRight,
     CheckCircle2,
-    Cpu,
+    Crown,
     Download,
     ExternalLink,
     FileArchive,
     Heart,
-    Monitor,
+    Lock,
     Music,
+    Play,
     ShieldCheck,
-    ShoppingBag,
-    Zap,
+    Sparkles,
+    Type,
 } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
-import ThumbnailVideoPreview from '@/Components/ThumbnailVideoPreview';
-import { formatBytes } from '@/lib/format';
-import { useCurrency } from '@/lib/currency';
 import type { ProductCardData, SharedProps, VideoPreviewData } from '@/types';
+
+interface ProductFileItem {
+    id: number;
+    display_name: string;
+    mime_type?: string | null;
+    size_bytes: number;
+    size_formatted: string;
+    version: string;
+}
+
+interface PreviewMediaItem {
+    type: 'image' | 'audio' | 'video';
+    url: string;
+    label: string | null;
+}
 
 interface ProductDetailData {
     id: number;
@@ -27,594 +42,541 @@ interface ProductDetailData {
     short_description: string;
     full_description: string;
     product_type: string;
+    asset_type: string;
+    asset_type_label: string;
     file_format: string;
     compatible_software: string[];
     software_requirements: string | null;
     tags: string[];
-    price_paise: number;
-    sale_price_paise: number | null;
-    effective_price_paise: number;
+    metadata: Record<string, string | number | boolean>;
     is_free: boolean;
+    access_type: 'free' | 'subscription';
     license_type: string;
     license_terms: string | null;
     thumbnail_url: string | null;
-    preview_type: 'gallery' | 'audio' | 'video';
-    video_preview?: VideoPreviewData | null;
-    live_preview_url?: string | null;
-    preview_media: { type: 'image' | 'audio' | 'video'; url: string; label?: string | null }[];
+    preview_type: string;
+    video_preview: VideoPreviewData | null;
+    preview_media: PreviewMediaItem[];
     status: string;
     version: string;
+    download_count: number;
     is_demo: boolean;
     category: { id: number; name: string; slug: string } | null;
-    files: { id: number; display_name: string; size_bytes: number; version: string; download_url?: string | null }[];
+    files: ProductFileItem[];
     total_size_bytes: number;
+    file_size_formatted: string;
 }
 
 interface Props {
     product: ProductDetailData;
+    downloadState: 'free' | 'eligible' | 'subscribe_required' | 'quota_exhausted' | 'expired' | 'unavailable';
     alreadyOwned: boolean;
     isAdminPreview: boolean;
     relatedProducts: ProductCardData[];
 }
 
-export default function ProductDetail(props: Props) {
-    return <ProductDetailInner key={props.product.id} {...props} />;
-}
-
-function ProductDetailInner({
+export default function ProductDetail({
     product,
+    downloadState,
     alreadyOwned,
     isAdminPreview,
     relatedProducts,
 }: Props) {
-    const { auth, wishlistProductIds } = usePage<SharedProps>().props;
-    const { formatPrice } = useCurrency();
+    const { auth, wishlistProductIds, subscriptionQuota } = usePage<SharedProps>().props;
     const isWishlisted = wishlistProductIds.includes(product.id);
+    const [activeSlide, setActiveSlide] = useState(0);
+    const [downloading, setDownloading] = useState(false);
+    const [downloadError, setDownloadError] = useState<string | null>(null);
 
-    const imageSlides = [
-        ...(product.thumbnail_url ? [{ type: 'image' as const, url: product.thumbnail_url, label: 'Cover' }] : []),
+    const isFree = product.is_free || product.access_type === 'free';
+    const isAudio = product.asset_type === 'music' || product.asset_type === 'sound_effect';
+    const isVideo =
+        product.asset_type === 'video_footage' ||
+        product.asset_type === 'video_template' ||
+        product.asset_type === 'motion_graphics';
+    const isWebsite = product.asset_type === 'website_template' || product.asset_type === 'ui_kit';
+    const isFont = product.asset_type === 'font';
+
+    const galleryImages = [
+        ...(product.thumbnail_url ? [{ type: 'image' as const, url: product.thumbnail_url, label: product.title }] : []),
         ...product.preview_media.filter((m) => m.type === 'image'),
     ];
-    const audioSamples = product.preview_media.filter((m) => m.type === 'audio');
-    const videoSamples = product.preview_media.filter((m) => m.type === 'video');
+    const audioPreviews = product.preview_media.filter((m) => m.type === 'audio');
+    const livePreviewUrl =
+        typeof product.metadata?.live_preview_url === 'string' && product.metadata.live_preview_url
+            ? product.metadata.live_preview_url
+            : null;
 
-    const [activeImage, setActiveImage] = useState(0);
-    const [owned, setOwned] = useState(alreadyOwned);
-    const [claiming, setClaiming] = useState(false);
-    const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
-    const [fileUrls, setFileUrls] = useState<Record<number, string>>(() => {
-        const initial: Record<number, string> = {};
-        for (const f of product.files) {
-            if (f.download_url) {
-                initial[f.id] = f.download_url;
-            }
-        }
-        return initial;
-    });
-
-    const triggerInstantDownloads = (
-        filesToDownload: { id: number; display_name: string; download_url?: string | null }[]
-    ) => {
-        const valid = filesToDownload.filter((f): f is { id: number; display_name: string; download_url: string } =>
-            Boolean(f.download_url)
-        );
-        if (valid.length === 0) {
-            setDownloadNotice('No downloadable files attached yet.');
-            return;
-        }
-
-        const first = valid[0];
-        const link = document.createElement('a');
-        link.href = first.download_url;
-        link.download = first.display_name || '';
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        valid.slice(1).forEach((file, idx) => {
-            window.setTimeout(() => {
-                const iframe = document.createElement('iframe');
-                iframe.style.display = 'none';
-                iframe.src = file.download_url;
-                document.body.appendChild(iframe);
-                window.setTimeout(() => iframe.remove(), 60000);
-            }, (idx + 1) * 350);
-        });
-
-        setDownloadNotice(
-            valid.length > 1
-                ? `Downloading ${valid.length} files now...`
-                : `Downloading ${first.display_name} now...`
-        );
-    };
-
-    const hasDiscount =
-        !product.is_free &&
-        product.sale_price_paise !== null &&
-        product.sale_price_paise < product.price_paise;
-
-    const handleBuyNow = () => {
-        const target = `/checkout?buy_now=product:${product.id}`;
-        if (!auth.user) {
-            router.visit(`/login?redirect=${encodeURIComponent(target)}`);
-            return;
-        }
-        router.visit(target);
-    };
-
-    const handleAddToCart = () => {
-        router.post('/cart/add', { item_type: 'product', item_id: product.id }, { preserveScroll: true });
-    };
-
-    const handleDownloadNow = async () => {
-        const existingFiles = product.files
-            .map((f) => ({ id: f.id, display_name: f.display_name, download_url: fileUrls[f.id] ?? f.download_url }))
-            .filter((f) => Boolean(f.download_url));
-
-        if (existingFiles.length > 0) {
-            triggerInstantDownloads(existingFiles);
-            return;
-        }
-
-        if (!auth.user) {
-            router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
-            return;
-        }
-
-        if (claiming) {
-            return;
-        }
-
-        setClaiming(true);
-        setDownloadNotice(null);
-
+    const handleDownload = async (fileId?: number) => {
+        setDownloadError(null);
+        setDownloading(true);
         try {
-            const csrfToken =
-                (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
-            const res = await fetch(`/products/${product.id}/claim-free`, {
+            const csrf =
+                document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
+            const res = await fetch(`/products/${product.id}/download`, {
                 method: 'POST',
                 headers: {
+                    'Content-Type': 'application/json',
                     Accept: 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
+                    'X-CSRF-TOKEN': csrf,
                 },
+                body: JSON.stringify(fileId ? { file_id: fileId } : {}),
             });
 
             if (res.status === 401) {
-                router.visit(`/login?redirect=${encodeURIComponent(`/products/${product.slug}`)}`);
+                router.visit('/login');
                 return;
             }
-
-            if (res.status === 419) {
-                window.location.reload();
+            if (res.status === 403) {
+                const body = await res.json().catch(() => ({}));
+                setDownloadError(body.message || 'Active subscription required.');
                 return;
             }
-
-            const json = await res.json();
-            if (!res.ok) {
-                setDownloadNotice(json.message || 'Unable to start download.');
-                return;
+            const data = await res.json();
+            if (data.download_url) {
+                window.location.href = data.download_url;
+                setTimeout(() => router.reload({ only: ['subscriptionQuota'] }), 1200);
+            } else {
+                setDownloadError('Unable to generate download link.');
             }
-
-            const returnedFiles: { id: number; display_name: string; download_url?: string | null }[] =
-                Array.isArray(json.files) ? json.files : [];
-
-            const nextMap: Record<number, string> = { ...fileUrls };
-            for (const f of returnedFiles) {
-                if (f.download_url) {
-                    nextMap[f.id] = f.download_url;
-                }
-            }
-            setFileUrls(nextMap);
-            setOwned(true);
-            triggerInstantDownloads(returnedFiles);
         } catch {
-            setDownloadNotice('Network error while starting download. Please try again.');
+            setDownloadError('Network error while preparing your download.');
         } finally {
-            setClaiming(false);
+            setDownloading(false);
         }
     };
 
-    const handleWishlistToggle = () => {
-        if (!auth.user) {
-            router.visit('/login');
-            return;
+    const renderPrimaryDownloadButton = () => {
+        const sizeLabel =
+            product.total_size_bytes > 0 ? product.file_size_formatted : 'File size unavailable';
+
+        if (downloadState === 'unavailable') {
+            return (
+                <button
+                    type="button"
+                    disabled
+                    className="w-full py-3.5 px-5 rounded-xl bg-zinc-200 text-zinc-500 font-semibold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
+                >
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Download Unavailable</span>
+                </button>
+            );
         }
-        router.post('/wishlist/toggle', { product_id: product.id }, { preserveScroll: true });
+
+        if (downloadState === 'free') {
+            return (
+                <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={() => handleDownload()}
+                    className="w-full py-3.5 px-5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>{downloading ? 'Preparing...' : `Free Download — ${sizeLabel}`}</span>
+                </button>
+            );
+        }
+
+        if (downloadState === 'eligible') {
+            return (
+                <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={() => handleDownload()}
+                    className="w-full py-3.5 px-5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>{downloading ? 'Preparing...' : `Download — ${sizeLabel}`}</span>
+                </button>
+            );
+        }
+
+        if (downloadState === 'quota_exhausted') {
+            return (
+                <Link
+                    href="/pricing"
+                    className="w-full py-3.5 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-colors"
+                >
+                    <Crown className="w-4 h-4 shrink-0" />
+                    <span>Download Limit Reached — Upgrade Plan</span>
+                </Link>
+            );
+        }
+
+        if (downloadState === 'expired') {
+            return (
+                <Link
+                    href="/pricing"
+                    className="w-full py-3.5 px-5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-colors"
+                >
+                    <Crown className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>Renew Subscription</span>
+                </Link>
+            );
+        }
+
+        return (
+            <Link
+                href="/pricing"
+                className="w-full py-3.5 px-5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-colors"
+            >
+                <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>Subscribe to Download</span>
+            </Link>
+        );
     };
+
+    const metaEntries = Object.entries(product.metadata || {}).filter(
+        ([k, v]) => k !== 'live_preview_url' && v !== '' && v !== null && v !== undefined
+    );
 
     return (
         <StorefrontLayout>
             <Head title={product.title} />
 
-            {isAdminPreview && (
-                <div className="bg-amber-100 border-b border-amber-300 text-amber-900 px-4 py-2.5 text-center text-xs font-medium">
-                    Admin Customer Preview Mode — Status: <strong>{product.status}</strong>.{' '}
-                    <Link href={`/admin/products/${product.id}/edit`} className="underline font-semibold">
-                        Return to Editor
-                    </Link>
-                </div>
-            )}
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+                {isAdminPreview && (
+                    <div className="mb-6 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-center justify-between">
+                        <span>Admin Preview Mode — Viewing as customer.</span>
+                        <Link
+                            href={`/admin/products/${product.id}/edit`}
+                            className="font-semibold underline"
+                        >
+                            Back to Edit
+                        </Link>
+                    </div>
+                )}
 
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-28 lg:pb-12">
-                <nav className="text-xs text-zinc-500 mb-6 flex items-center gap-2">
+                <div className="flex items-center gap-2 text-xs text-zinc-500 mb-6">
                     <Link href="/" className="hover:text-[#28A745]">Home</Link>
                     <span>/</span>
                     <Link href="/explore" className="hover:text-[#28A745]">Explore</Link>
                     {product.category && (
                         <>
                             <span>/</span>
-                            <Link href={`/explore?category=${product.category.slug}`} className="hover:text-[#28A745]">
+                            <Link
+                                href={`/explore?category=${product.category.slug}`}
+                                className="hover:text-[#28A745]"
+                            >
                                 {product.category.name}
                             </Link>
                         </>
                     )}
-                </nav>
+                </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
-                    <div className="lg:col-span-7 space-y-8">
-                        <div className="space-y-3">
-                            <div className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200">
-                                {activeImage === 0 && product.video_preview ? (
-                                    <ThumbnailVideoPreview
-                                        thumbnailUrl={product.thumbnail_url}
-                                        title={product.title}
-                                        videoPreview={product.video_preview}
-                                        imgClassName="w-full h-full object-cover"
-                                        fallback={
-                                            <div className="w-full h-full flex items-center justify-center text-zinc-500 text-sm">
-                                                No preview image uploaded
-                                            </div>
-                                        }
-                                    />
-                                ) : imageSlides[activeImage] ? (
-                                    <img
-                                        src={imageSlides[activeImage].url}
-                                        alt={product.title}
-                                        className="w-full h-full object-cover"
-                                    />
-                                ) : (
-                                    <div className="w-full h-full flex items-center justify-center text-zinc-500 text-sm">
-                                        No preview image uploaded
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    {/* LEFT: MEDIA PREVIEW AREA */}
+                    <div className="lg:col-span-7 space-y-4">
+                        <div className="rounded-2xl bg-zinc-100 border border-zinc-200 overflow-hidden">
+                            {isVideo && product.video_preview ? (
+                                product.video_preview.provider === 'youtube' ? (
+                                    <div className="aspect-video w-full">
+                                        <iframe
+                                            src={product.video_preview.embed_url}
+                                            title={product.title}
+                                            className="w-full h-full"
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                            allowFullScreen
+                                        />
                                     </div>
-                                )}
-                            </div>
+                                ) : (
+                                    <video
+                                        controls
+                                        poster={product.thumbnail_url ?? undefined}
+                                        src={product.video_preview.src}
+                                        className="w-full aspect-video bg-black"
+                                    />
+                                )
+                            ) : isAudio ? (
+                                <div className="p-8 sm:p-10 bg-gradient-to-br from-emerald-950 via-zinc-900 to-zinc-950 text-white space-y-6">
+                                    <div className="flex items-center gap-4">
+                                        <div className="w-16 h-16 rounded-2xl bg-[#28A745]/20 border border-[#28A745]/40 flex items-center justify-center">
+                                            <Music className="w-8 h-8 text-[#28A745]" />
+                                        </div>
+                                        <div>
+                                            <span className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                                                {product.asset_type_label}
+                                            </span>
+                                            <h2 className="font-display font-bold text-xl">
+                                                {product.title}
+                                            </h2>
+                                            {product.metadata?.duration && (
+                                                <span className="text-xs text-zinc-400">
+                                                    Duration: {String(product.metadata.duration)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
 
-                            {imageSlides.length > 1 && (
-                                <div className="flex gap-2.5 overflow-x-auto pb-1">
-                                    {imageSlides.map((slide, idx) => (
-                                        <button
-                                            key={idx}
-                                            type="button"
-                                            onClick={() => setActiveImage(idx)}
-                                            className={`w-20 h-14 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
-                                                activeImage === idx
-                                                    ? 'border-[#28A745]'
-                                                    : 'border-zinc-200 opacity-70 hover:opacity-100'
-                                            }`}
-                                        >
-                                            <img
-                                                src={slide.url}
-                                                alt={slide.label || `Preview ${idx + 1}`}
-                                                className="w-full h-full object-cover"
+                                    {/* Visual Waveform */}
+                                    <div className="flex items-end gap-1 h-16 px-2">
+                                        {Array.from({ length: 44 }).map((_, i) => (
+                                            <div
+                                                key={i}
+                                                className="flex-1 rounded-full bg-[#28A745]/70"
+                                                style={{
+                                                    height: `${25 + ((i * 37) % 70)}%`,
+                                                }}
                                             />
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                                        ))}
+                                    </div>
 
-                            {product.live_preview_url && (
-                                <div className="flex justify-center pt-1">
-                                    <a
-                                        href={product.live_preview_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-zinc-900 hover:bg-[#28A745] text-sm font-semibold text-white shadow-sm transition-colors"
-                                    >
-                                        <Monitor className="w-4 h-4" />
-                                        Live Preview
-                                        <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-                                    </a>
+                                    {audioPreviews.length > 0 ? (
+                                        <audio
+                                            controls
+                                            src={audioPreviews[0].url}
+                                            className="w-full"
+                                        />
+                                    ) : (
+                                        <div className="text-xs text-zinc-400 flex items-center gap-2">
+                                            <Play className="w-4 h-4 text-[#28A745]" />
+                                            Audio preview ready upon download
+                                        </div>
+                                    )}
+                                </div>
+                            ) : galleryImages.length > 0 ? (
+                                <div className="aspect-[16/11] bg-zinc-100">
+                                    <img
+                                        src={galleryImages[activeSlide]?.url ?? galleryImages[0].url}
+                                        alt={product.title}
+                                        className="w-full h-full object-contain bg-zinc-50"
+                                    />
+                                </div>
+                            ) : (
+                                <div className="aspect-[16/10] flex flex-col items-center justify-center text-zinc-400">
+                                    {isFont ? (
+                                        <Type className="w-14 h-14 text-[#28A745]" />
+                                    ) : (
+                                        <Sparkles className="w-14 h-14 text-zinc-300" />
+                                    )}
+                                    <span className="text-xs mt-2 text-zinc-500">
+                                        {product.asset_type_label}
+                                    </span>
                                 </div>
                             )}
                         </div>
 
-                        {audioSamples.length > 0 && (
-                            <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-5 space-y-3">
-                                <h2 className="font-display font-bold text-base text-zinc-900 flex items-center gap-2">
-                                    <Music className="w-4 h-4 text-[#28A745]" /> Audio Preview Samples
-                                </h2>
-                                <div className="space-y-3">
-                                    {audioSamples.map((audio, idx) => (
-                                        <div
-                                            key={idx}
-                                            className="p-3 rounded-xl bg-white border border-zinc-200 space-y-2"
-                                        >
-                                            <div className="text-xs font-medium text-zinc-700">
-                                                {audio.label || `Sample Track ${idx + 1}`}
-                                            </div>
-                                            <audio controls preload="none" className="w-full h-9">
-                                                <source src={audio.url} />
-                                            </audio>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {videoSamples.length > 0 && (
-                            <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-5 space-y-3">
-                                <h2 className="font-display font-bold text-base text-zinc-900">
-                                    Video Preview
-                                </h2>
-                                {videoSamples.map((video, idx) => (
-                                    <video
+                        {galleryImages.length > 1 && (
+                            <div className="flex gap-2.5 overflow-x-auto pb-1">
+                                {galleryImages.map((img, idx) => (
+                                    <button
                                         key={idx}
-                                        controls
-                                        preload="metadata"
-                                        className="w-full rounded-xl bg-black border border-zinc-200"
+                                        type="button"
+                                        onClick={() => setActiveSlide(idx)}
+                                        className={`w-20 h-14 rounded-xl overflow-hidden border-2 shrink-0 ${
+                                            activeSlide === idx
+                                                ? 'border-[#28A745]'
+                                                : 'border-zinc-200 opacity-70 hover:opacity-100'
+                                        }`}
                                     >
-                                        <source src={video.url} />
-                                    </video>
+                                        <img
+                                            src={img.url}
+                                            alt=""
+                                            className="w-full h-full object-cover"
+                                        />
+                                    </button>
                                 ))}
                             </div>
                         )}
 
-                        <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-6 space-y-3">
-                            <h2 className="font-display font-bold text-lg text-zinc-900">Overview</h2>
-                            <div className="text-sm text-zinc-700 whitespace-pre-line leading-relaxed">
-                                {product.full_description}
-                            </div>
-                        </div>
-
-                        <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-6 space-y-4">
-                            <div className="flex items-center justify-between">
-                                <h2 className="font-display font-bold text-lg text-zinc-900 flex items-center gap-2">
-                                    <FileArchive className="w-5 h-5 text-[#28A745]" />
-                                    Included Files ({product.files.length})
+                        {product.full_description && (
+                            <div className="rounded-2xl bg-white border border-zinc-200 p-6">
+                                <h2 className="font-display font-bold text-lg text-zinc-900 mb-3">
+                                    About This Asset
                                 </h2>
-                                <span className="text-xs font-mono text-zinc-500">
-                                    Total: {formatBytes(product.total_size_bytes)}
-                                </span>
-                            </div>
-
-                            {product.files.length === 0 ? (
-                                <p className="text-xs text-zinc-500">No downloadable files attached yet.</p>
-                            ) : (
-                                <div className="divide-y divide-zinc-200 rounded-xl bg-white border border-zinc-200">
-                                    {product.files.map((file) => {
-                                        const directUrl = fileUrls[file.id] ?? file.download_url;
-                                        return (
-                                            <div
-                                                key={file.id}
-                                                className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
-                                            >
-                                                <span className="font-medium text-zinc-800 truncate">
-                                                    {file.display_name}
-                                                </span>
-                                                <div className="flex items-center gap-3 shrink-0">
-                                                    <span className="font-mono text-zinc-500">
-                                                        v{file.version} • {formatBytes(file.size_bytes)}
-                                                    </span>
-                                                    {directUrl && (
-                                                        <a
-                                                            href={directUrl}
-                                                            download={file.display_name}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#28A745] hover:bg-[#218838] text-white font-semibold transition-colors"
-                                                        >
-                                                            <Download className="w-3 h-3" /> Download
-                                                        </a>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
+                                <div className="prose prose-sm max-w-none text-zinc-600 whitespace-pre-line">
+                                    {product.full_description}
                                 </div>
-                            )}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-5 space-y-2.5">
-                                <h3 className="font-display font-bold text-sm text-zinc-900 flex items-center gap-2">
-                                    <Cpu className="w-4 h-4 text-[#28A745]" /> Software Requirements
-                                </h3>
-                                <p className="text-xs text-zinc-600">
-                                    {product.software_requirements || 'Works with standard creative tools.'}
-                                </p>
-                                {product.compatible_software.length > 0 && (
-                                    <div className="flex flex-wrap gap-1.5 pt-1">
-                                        {product.compatible_software.map((sw) => (
-                                            <span
-                                                key={sw}
-                                                className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-700 text-[11px]"
-                                            >
-                                                {sw}
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
                             </div>
-
-                            <div className="rounded-2xl bg-[#FEFCE8] border border-yellow-200 p-5 space-y-2.5">
-                                <h3 className="font-display font-bold text-sm text-zinc-900 flex items-center gap-2">
-                                    <ShieldCheck className="w-4 h-4 text-[#28A745]" />{' '}
-                                    <span className="capitalize">{product.license_type}</span> Licence
-                                </h3>
-                                <p className="text-xs text-zinc-700">
-                                    {product.license_terms ||
-                                        'Includes commercial usage rights for client and personal projects. Redistribution or resale of raw source files is prohibited.'}
-                                </p>
-                            </div>
-                        </div>
+                        )}
                     </div>
 
-                    <div className="lg:col-span-5">
-                        <div className="sticky top-24 rounded-3xl bg-white border border-zinc-200 shadow-sm p-6 space-y-6">
-                            <div>
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-[#28A745]">
-                                        {product.category?.name || 'Digital Asset'}
-                                    </span>
-                                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-100 text-zinc-700">
-                                        {product.file_format}
-                                    </span>
-                                </div>
-                                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-zinc-900 mt-2">
-                                    {product.title}
-                                </h1>
-                                <p className="text-sm text-zinc-600 mt-2">{product.short_description}</p>
-                            </div>
-
-                            <div className="p-4 rounded-2xl bg-[#F8F9FB] border border-zinc-200 flex items-center justify-between">
-                                <div>
-                                    <div className="text-xs text-zinc-500">Final Price</div>
-                                    <div className="flex items-baseline gap-2.5 mt-0.5">
-                                        <span className="font-display font-extrabold text-3xl text-zinc-900">
-                                            {formatPrice(product.effective_price_paise)}
-                                        </span>
-                                        {hasDiscount && (
-                                            <span className="text-sm text-zinc-400 line-through">
-                                                {formatPrice(product.price_paise)}
+                    {/* RIGHT: ACCESS, DOWNLOAD WITH FILE SIZE & ASSET DETAILS */}
+                    <div className="lg:col-span-5 space-y-5">
+                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 space-y-5">
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="space-y-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {isFree ? (
+                                            <span className="px-2.5 py-1 rounded-full bg-[#28A745] text-white text-xs font-bold uppercase tracking-wide">
+                                                Free
+                                            </span>
+                                        ) : (
+                                            <span className="px-2.5 py-1 rounded-full bg-zinc-900 text-white text-xs font-semibold inline-flex items-center gap-1">
+                                                <Crown className="w-3.5 h-3.5 text-amber-400" />
+                                                Subscription Required
                                             </span>
                                         )}
+                                        <span className="px-2.5 py-1 rounded-full bg-zinc-100 text-zinc-700 text-xs font-medium">
+                                            {product.asset_type_label}
+                                        </span>
                                     </div>
+                                    <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-zinc-900">
+                                        {product.title}
+                                    </h1>
                                 </div>
+
                                 <button
                                     type="button"
-                                    onClick={handleWishlistToggle}
-                                    aria-label="Save to wishlist"
-                                    className={`p-2.5 rounded-xl border transition-colors ${
+                                    onClick={() => {
+                                        if (!auth.user) {
+                                            router.visit('/login');
+                                            return;
+                                        }
+                                        router.post('/wishlist/toggle', { product_id: product.id }, { preserveScroll: true });
+                                    }}
+                                    aria-label="Save asset"
+                                    className={`p-2.5 rounded-xl border transition-colors shrink-0 ${
                                         isWishlisted
-                                            ? 'bg-rose-500 border-rose-500 text-white'
-                                            : 'bg-white border-zinc-200 text-zinc-600 hover:text-zinc-900'
+                                            ? 'bg-rose-50 border-rose-200 text-rose-600'
+                                            : 'border-zinc-200 text-zinc-500 hover:text-zinc-900'
                                     }`}
                                 >
                                     <Heart className={`w-5 h-5 ${isWishlisted ? 'fill-current' : ''}`} />
                                 </button>
                             </div>
 
-                            {owned ? (
-                                <div className="space-y-2.5">
-                                    <button
-                                        type="button"
-                                        onClick={handleDownloadNow}
-                                        disabled={claiming}
-                                        className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] disabled:opacity-60 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-                                    >
-                                        <Download className="w-4 h-4" />
-                                        {claiming ? 'Starting Download...' : 'Download Now'}
-                                    </button>
-                                    <div className="flex items-center justify-between text-xs text-zinc-600 px-1">
-                                        <span className="inline-flex items-center gap-1 text-[#28A745] font-medium">
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Ready in your library
-                                        </span>
-                                        <Link href="/my-downloads" className="font-medium text-zinc-700 hover:text-[#28A745] underline">
-                                            My Downloads
-                                        </Link>
-                                    </div>
-                                </div>
-                            ) : product.is_free || product.effective_price_paise === 0 ? (
-                                <button
-                                    type="button"
-                                    onClick={handleDownloadNow}
-                                    disabled={claiming}
-                                    className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] disabled:opacity-60 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-                                >
-                                    <Download className="w-4 h-4" />
-                                    {claiming ? 'Starting Download...' : 'Download Free'}
-                                </button>
-                            ) : (
-                                <div className="space-y-3">
-                                    <button
-                                        type="button"
-                                        onClick={handleBuyNow}
-                                        className="w-full py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-                                    >
-                                        <Zap className="w-4 h-4" /> Buy Now
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleAddToCart}
-                                        className="w-full py-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-sm font-semibold text-zinc-900 inline-flex items-center justify-center gap-2 transition-colors"
-                                    >
-                                        <ShoppingBag className="w-4 h-4" /> Add to Cart
-                                    </button>
+                            {product.short_description && (
+                                <p className="text-sm text-zinc-600 leading-relaxed">
+                                    {product.short_description}
+                                </p>
+                            )}
+
+                            {downloadError && (
+                                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                                    {downloadError}
                                 </div>
                             )}
 
-                            {downloadNotice && (
-                                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-medium text-emerald-800">
-                                    {downloadNotice}
-                                </div>
-                            )}
+                            <div className="space-y-2.5">
+                                {renderPrimaryDownloadButton()}
 
-                            <div className="pt-4 border-t border-zinc-200 text-xs text-zinc-600 space-y-2">
-                                <div>• Instant delivery to your My Downloads dashboard & email.</div>
-                                <div>• Version {product.version} • {formatBytes(product.total_size_bytes)} total</div>
-                                <div>• Secure INR checkout via Razorpay (UPI, Cards, NetBanking).</div>
+                                {isWebsite && livePreviewUrl && (
+                                    <a
+                                        href={livePreviewUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="w-full py-3 px-4 rounded-xl border border-zinc-300 hover:border-[#28A745] text-zinc-800 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                                    >
+                                        <ExternalLink className="w-4 h-4 text-[#28A745]" />
+                                        <span>Live Preview</span>
+                                    </a>
+                                )}
                             </div>
+
+                            {!isFree && subscriptionQuota?.has_active_subscription && (
+                                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-zinc-700 flex items-center justify-between">
+                                    <span>
+                                        Plan: <strong className="text-zinc-900">{subscriptionQuota.plan?.name}</strong>
+                                    </span>
+                                    <span className="font-semibold text-[#28A745]">
+                                        {subscriptionQuota.downloads_remaining === null
+                                            ? 'Unlimited downloads'
+                                            : `${subscriptionQuota.downloads_remaining} downloads remaining`}
+                                    </span>
+                                </div>
+                            )}
+
+                            {alreadyOwned && !isFree && (
+                                <div className="text-xs text-[#28A745] font-medium flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    You have a legacy license for this asset (no credits deducted).
+                                </div>
+                            )}
+
+                            {/* Asset Information Section (with File Size visible on mobile) */}
+                            <div className="pt-4 border-t border-zinc-100 space-y-2.5 text-sm">
+                                <div className="flex items-center justify-between py-1">
+                                    <span className="text-zinc-500">File Size</span>
+                                    <span className="font-mono font-semibold text-zinc-900 inline-flex items-center gap-1.5">
+                                        <FileArchive className="w-4 h-4 text-[#28A745]" />
+                                        {product.total_size_bytes > 0
+                                            ? product.file_size_formatted
+                                            : 'File size unavailable'}
+                                    </span>
+                                </div>
+                                {product.file_format && (
+                                    <div className="flex items-center justify-between py-1">
+                                        <span className="text-zinc-500">Format</span>
+                                        <span className="font-mono font-medium text-zinc-900">
+                                            {product.file_format}
+                                        </span>
+                                    </div>
+                                )}
+                                <div className="flex items-center justify-between py-1">
+                                    <span className="text-zinc-500">License</span>
+                                    <span className="capitalize font-medium text-zinc-900 inline-flex items-center gap-1">
+                                        <ShieldCheck className="w-4 h-4 text-[#28A745]" />
+                                        {product.license_type}
+                                    </span>
+                                </div>
+                                {metaEntries.map(([key, val]) => (
+                                    <div key={key} className="flex items-center justify-between py-1 gap-4">
+                                        <span className="text-zinc-500 capitalize">
+                                            {key.replace(/_/g, ' ')}
+                                        </span>
+                                        <span className="font-medium text-zinc-900 text-right">
+                                            {typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val)}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Individual Package Files */}
+                            {product.files.length > 1 && (
+                                <div className="pt-4 border-t border-zinc-100 space-y-2">
+                                    <div className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                                        Included Files ({product.files.length})
+                                    </div>
+                                    {product.files.map((f) => (
+                                        <div
+                                            key={f.id}
+                                            className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                                        >
+                                            <span className="font-medium text-zinc-800 truncate pr-2">
+                                                {f.display_name}
+                                            </span>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-mono text-zinc-600">
+                                                    {f.size_formatted}
+                                                </span>
+                                                {(downloadState === 'free' || downloadState === 'eligible') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDownload(f.id)}
+                                                        className="px-2 py-1 rounded-lg bg-[#28A745] text-white font-semibold hover:bg-[#218838]"
+                                                    >
+                                                        Get
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
 
                 {relatedProducts.length > 0 && (
-                    <section className="mt-16 pt-12 border-t border-zinc-200">
-                        <h2 className="font-display font-extrabold text-2xl text-zinc-900 mb-6">
-                            Related Assets
-                        </h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                            {relatedProducts.map((p) => (
-                                <ProductCard key={p.id} product={p} />
+                    <section className="mt-14 pt-10 border-t border-zinc-200">
+                        <div className="flex items-center justify-between mb-6">
+                            <h2 className="font-display font-bold text-2xl text-zinc-900">
+                                Related Assets
+                            </h2>
+                            <Link
+                                href="/explore"
+                                className="inline-flex items-center gap-1 text-sm font-semibold text-[#28A745]"
+                            >
+                                Explore All <ArrowRight className="w-4 h-4" />
+                            </Link>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                            {relatedProducts.map((item) => (
+                                <ProductCard key={item.id} product={item} />
                             ))}
                         </div>
                     </section>
-                )}
-            </div>
-
-            <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur px-4 py-3 flex items-center justify-between gap-3">
-                <div>
-                    <div className="text-[11px] text-zinc-500">Final Price</div>
-                    <div className="font-display font-extrabold text-lg text-zinc-900">
-                        {formatPrice(product.effective_price_paise)}
-                    </div>
-                </div>
-                {owned ? (
-                    <button
-                        type="button"
-                        onClick={handleDownloadNow}
-                        disabled={claiming}
-                        className="px-5 py-2.5 rounded-xl bg-[#28A745] disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                    >
-                        <Download className="w-3.5 h-3.5" />
-                        {claiming ? 'Starting...' : 'Download Now'}
-                    </button>
-                ) : product.is_free || product.effective_price_paise === 0 ? (
-                    <button
-                        type="button"
-                        onClick={handleDownloadNow}
-                        disabled={claiming}
-                        className="px-5 py-2.5 rounded-xl bg-[#28A745] disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                    >
-                        <Download className="w-3.5 h-3.5" />
-                        {claiming ? 'Starting...' : 'Download Free'}
-                    </button>
-                ) : (
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={handleAddToCart}
-                            className="px-3.5 py-2.5 rounded-xl bg-zinc-100 text-xs font-semibold text-zinc-900"
-                        >
-                            Add to Cart
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleBuyNow}
-                            className="px-5 py-2.5 rounded-xl bg-[#28A745] text-xs font-semibold text-white"
-                        >
-                            Buy Now
-                        </button>
-                    </div>
                 )}
             </div>
         </StorefrontLayout>

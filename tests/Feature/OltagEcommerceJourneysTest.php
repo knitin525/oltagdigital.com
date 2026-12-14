@@ -71,7 +71,8 @@ class OltagEcommerceJourneysTest extends TestCase
 
         $product = Product::query()->where('slug', 'neon-isometric-icons')->firstOrFail();
         $response->assertRedirect("/admin/products/{$product->id}/edit");
-        $this->assertEquals(49900, $product->price_paise);
+        $this->assertEquals(0, $product->price_paise);
+        $this->assertEquals('subscription', $product->access_type);
         $this->assertEquals(1, $product->files()->count());
 
         // Draft is hidden from public, visible with admin preview
@@ -106,11 +107,19 @@ class OltagEcommerceJourneysTest extends TestCase
         $product = $this->createPublishedProduct('Studio Sound Kit', 59900);
         $file = $product->files()->firstOrFail();
 
-        // Customer creates order
-        $createRes = $this->actingAs($this->customer)->postJson('/checkout/create-order', [
-            'items' => [['item_type' => 'product', 'item_id' => $product->id]],
-            'customer_name' => $this->customer->name,
-            'customer_email' => $this->customer->email,
+        $plan = \App\Models\SubscriptionPlan::create([
+            'name' => 'Pro Monthly',
+            'slug' => 'pro-monthly',
+            'billing_price_paise' => 59900,
+            'billing_interval' => 'monthly',
+            'download_limit' => 50,
+            'quota_reset_interval' => 'monthly',
+            'status' => 'active',
+        ]);
+
+        // Customer subscribes via Razorpay
+        $createRes = $this->actingAs($this->customer)->postJson('/subscriptions/create-order', [
+            'plan_id' => $plan->id,
         ]);
 
         $createRes->assertOk()->assertJson([
@@ -119,19 +128,17 @@ class OltagEcommerceJourneysTest extends TestCase
             'amount_paise' => 59900,
         ]);
 
-        $orderId = $createRes->json('order_id');
         $paymentId = 'pay_RzpTest999';
         $signature = hash_hmac('sha256', "order_RzpTest001|{$paymentId}", 'rzp_test_secret123');
 
         // Verify payment
-        $verifyRes = $this->actingAs($this->customer)->postJson('/checkout/verify', [
-            'order_id' => $orderId,
+        $verifyRes = $this->actingAs($this->customer)->postJson('/subscriptions/verify', [
             'razorpay_order_id' => 'order_RzpTest001',
             'razorpay_payment_id' => $paymentId,
             'razorpay_signature' => $signature,
         ]);
 
-        $verifyRes->assertOk()->assertJson(['status' => 'paid']);
+        $verifyRes->assertOk()->assertJson(['verified' => true]);
 
         // Customer downloads via signed URL
         $signedUrl = URL::temporarySignedRoute('downloads.file', now()->addMinutes(15), [
@@ -188,7 +195,7 @@ class OltagEcommerceJourneysTest extends TestCase
             'status' => 'published',
         ])->assertRedirect();
 
-        $this->assertEquals(89900, $product->fresh()->price_paise);
+        $this->assertEquals(0, $product->fresh()->price_paise);
         $this->assertEquals(49900, $order->fresh()->total_paise);
         $this->assertEquals(49900, $order->items()->first()->unit_price_paise);
     }

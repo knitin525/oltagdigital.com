@@ -2,26 +2,100 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\DownloadLog;
-use App\Models\Entitlement;
 use App\Models\Product;
 use App\Models\ProductFile;
 use App\Services\GoogleDriveService;
+use App\Services\SubscriptionService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DownloadController extends Controller
 {
+    /**
+     * Entry point from the Product Detail "Download" button.
+     * Pre-checks eligibility and redirects to a short-lived signed download URL.
+     */
+    public function requestDownload(
+        Request $request,
+        Product $product,
+        SubscriptionService $subscriptions
+    ): RedirectResponse|\Illuminate\Http\JsonResponse {
+        if (! $product->isLiveOnStorefront() && ! ($request->user()?->isAdmin())) {
+            abort(404, 'Product is not available.');
+        }
+
+        $fileId = $request->input('file_id');
+        $file = $fileId
+            ? $product->activeFiles()->where('id', (int) $fileId)->first()
+            : $product->activeFiles()->first();
+
+        if (! $file) {
+            return back()->with('error', 'No downloadable file is currently available for this asset.');
+        }
+
+        $user = $request->user();
+
+        if (! $product->isFreeAccess()) {
+            if (! $user) {
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => 'Please sign in and subscribe to download this asset.'], 401);
+                }
+
+                return redirect()->route('login')->with('info', 'Sign in to download subscription assets.');
+            }
+
+            if (! $user->isAdmin()) {
+                $hasLegacyEntitlement = $user->entitlements()
+                    ->active()
+                    ->where('product_id', $product->id)
+                    ->exists();
+
+                if (! $hasLegacyEntitlement) {
+                    $quota = $subscriptions->getUserQuotaSummary($user);
+                    if (! $quota['has_active_subscription']) {
+                        if ($request->expectsJson()) {
+                            return response()->json(['message' => 'Active subscription required.'], 403);
+                        }
+
+                        return redirect()->route('pricing')->with('error', 'An active subscription is required to download this asset.');
+                    }
+                    if ($quota['is_exhausted']) {
+                        if ($request->expectsJson()) {
+                            return response()->json(['message' => 'Download limit reached for your current billing period.'], 403);
+                        }
+
+                        return back()->with('error', 'Download limit reached for your current period. Upgrade your plan to continue.');
+                    }
+                }
+            }
+        }
+
+        $signedUrl = URL::temporarySignedRoute(
+            $product->isFreeAccess() ? 'downloads.free-file' : 'downloads.file',
+            now()->addMinutes(5),
+            ['product' => $product->id, 'file' => $file->id]
+        );
+
+        if ($request->expectsJson()) {
+            return response()->json(['download_url' => $signedUrl]);
+        }
+
+        return redirect()->away($signedUrl);
+    }
+
     public function download(
         Request $request,
         Product $product,
         ProductFile $file,
-        GoogleDriveService $drive
+        GoogleDriveService $drive,
+        SubscriptionService $subscriptions
     ): StreamedResponse|Response {
         if (! $request->hasValidSignature()) {
-            abort(403, 'Download link has expired or is invalid. Please refresh My Downloads for a new link.');
+            abort(403, 'Download link has expired or is invalid. Please request a fresh download.');
         }
 
         if ($file->product_id !== $product->id || ! $file->is_active) {
@@ -29,60 +103,54 @@ class DownloadController extends Controller
         }
 
         $user = $request->user();
-        $entitlement = Entitlement::query()
-            ->where('user_id', $user->id)
-            ->where('product_id', $product->id)
-            ->active()
-            ->latest('granted_at')
-            ->first();
 
-        if (! $entitlement && ! $user->isAdmin()) {
-            abort(403, 'You do not have an active licence to download this file.');
+        if (! $product->isLiveOnStorefront() && ! ($user?->isAdmin())) {
+            // Allow legacy entitlement owners to download even if product was later unpublished/trashed
+            $hasEntitlement = $user && $user->entitlements()->active()->where('product_id', $product->id)->exists();
+            if (! $hasEntitlement) {
+                abort(404, 'This product is no longer published.');
+            }
         }
 
-        return $this->serveProductFile($request, $product, $file, $drive, $entitlement);
-    }
-
-    public function downloadFreeAudio(
-        Request $request,
-        Product $product,
-        ProductFile $file,
-        GoogleDriveService $drive
-    ): StreamedResponse|Response {
-        if (! $request->hasValidSignature()) {
-            abort(403, 'Download link has expired or is invalid. Please refresh the page for a new link.');
+        if (! $product->isFreeAccess() && ! $user) {
+            abort(403, 'Authentication and an active subscription are required.');
         }
 
-        if ($file->product_id !== $product->id || ! $file->is_active) {
-            abort(404, 'File not found.');
-        }
+        $prepareDelivery = function () use ($file, $drive): array {
+            if ($file->storage_driver === 'google_drive' && $file->external_file_id) {
+                if (! $drive->isConnected()) {
+                    abort(503, 'Google Drive storage is temporarily disconnected. Please contact support.');
+                }
 
-        $isFreeAudio = $product->isLiveOnStorefront()
-            && $product->effectivePricePaise() === 0
-            && ($product->product_type === 'audio_pack' || $product->preview_type === 'audio');
-
-        if (! $isFreeAudio) {
-            abort(403, 'This file requires an active licence.');
-        }
-
-        return $this->serveProductFile($request, $product, $file, $drive, null);
-    }
-
-    private function serveProductFile(
-        Request $request,
-        Product $product,
-        ProductFile $file,
-        GoogleDriveService $drive,
-        ?Entitlement $entitlement
-    ): StreamedResponse|Response {
-        if ($file->storage_driver === 'google_drive' && $file->external_file_id) {
-            if (! $drive->isConnected()) {
-                abort(503, 'Google Drive storage is temporarily disconnected. Please contact support.');
+                return [
+                    'driver' => 'google_drive',
+                    'stream' => $drive->openFileStream($file->external_file_id),
+                ];
             }
 
-            $stream = $drive->openFileStream($file->external_file_id);
-            $this->recordDownload($request, $product, $file, $entitlement);
+            if (! Storage::disk('local')->exists($file->storage_path)) {
+                abort(404, 'Stored file is missing.');
+            }
 
+            return [
+                'driver' => 'local',
+            ];
+        };
+
+        if ($user) {
+            $result = $subscriptions->authorizeAndConsumeForDownload($request, $user, $product, $file, $prepareDelivery);
+            $delivery = $result['delivery'];
+        } else {
+            // Guest downloading a Free product
+            if (! $product->isFreeAccess()) {
+                abort(403, 'Authentication required.');
+            }
+            $delivery = $prepareDelivery();
+            $product->increment('download_count');
+        }
+
+        if ($delivery['driver'] === 'google_drive') {
+            $stream = $delivery['stream'];
             $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', $file->original_name) ?: 'download';
 
             $headers = [
@@ -113,36 +181,9 @@ class DownloadController extends Controller
             }, 200, $headers);
         }
 
-        if (! Storage::disk('local')->exists($file->storage_path)) {
-            abort(404, 'Stored file is missing.');
-        }
-
-        $this->recordDownload($request, $product, $file, $entitlement);
-
         return Storage::disk('local')->download(
             $file->storage_path,
             $file->original_name
         );
-    }
-
-    private function recordDownload(
-        Request $request,
-        Product $product,
-        ProductFile $file,
-        ?Entitlement $entitlement
-    ): void {
-        if ($request->user()) {
-            DownloadLog::create([
-                'user_id' => $request->user()->id,
-                'product_id' => $product->id,
-                'product_file_id' => $file->id,
-                'order_id' => $entitlement?->order_id,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'downloaded_at' => now(),
-            ]);
-        }
-
-        $product->increment('download_count');
     }
 }

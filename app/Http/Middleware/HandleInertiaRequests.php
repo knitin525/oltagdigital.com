@@ -6,6 +6,7 @@ use App\Models\CartItem;
 use App\Models\SiteSetting;
 use App\Models\Wishlist;
 use App\Services\RazorpayService;
+use App\Services\SubscriptionService;
 use App\Services\TurnstileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -48,6 +49,10 @@ class HandleInertiaRequests extends Middleware
         }
 
         $razorpay = app(RazorpayService::class);
+        $subscriptionQuota = null;
+        if (Schema::hasTable('subscription_plans') && Schema::hasTable('subscriptions')) {
+            $subscriptionQuota = app(SubscriptionService::class)->getUserQuotaSummary($user);
+        }
 
         return [
             ...parent::share($request),
@@ -63,6 +68,7 @@ class HandleInertiaRequests extends Middleware
             'impersonating' => $request->hasSession() && $request->session()->has('impersonator_admin_id'),
             'cartCount' => $cartCount,
             'wishlistProductIds' => $wishlistProductIds,
+            'subscriptionQuota' => $subscriptionQuota,
             'support' => $support,
             'razorpay' => [
                 'testMode' => (bool) config('services.razorpay.test_mode', true),

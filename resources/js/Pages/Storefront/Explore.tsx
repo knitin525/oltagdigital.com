@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import { Head, router } from '@inertiajs/react';
-import { Cpu, FileType, Filter, Folder, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Cpu, FileType, Filter, Folder, Layers, Lock, Search, SlidersHorizontal, X } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
-import AudioTrackList from '@/Components/AudioTrackList';
-import PriceRangeSlider from '@/Components/PriceRangeSlider';
 import type { Category, ProductCardData } from '@/types';
 
 interface Props {
@@ -14,38 +12,29 @@ interface Props {
         total: number;
     };
     categories: Category[];
+    assetTypes: { key: string; label: string }[];
     formats: string[];
     softwares: string[];
-    priceBounds: {
-        min: number;
-        max: number;
-        step: number;
-        histogram: number[];
-    };
     filters: {
         q: string;
         category: string;
-        price: string;
-        min_price: string;
-        max_price: string;
+        access: string;
+        asset_type: string;
         format: string;
         software: string;
         sort: string;
     };
 }
 
-export default function Explore({ products, categories, formats, softwares, priceBounds, filters }: Props) {
+export default function Explore({ products, categories, assetTypes, formats, softwares, filters }: Props) {
     const [q, setQ] = useState(filters.q || '');
     const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-    const activeMinPrice = filters.min_price !== '' ? Number(filters.min_price) : priceBounds.min;
-    const activeMaxPrice = filters.max_price !== '' ? Number(filters.max_price) : priceBounds.max;
 
     const applyFilter = (patch: Partial<typeof filters>) => {
         const next = { ...filters, q, ...patch };
         const clean: Record<string, string> = {};
         Object.entries(next).forEach(([k, v]) => {
-            if (v !== '' && v !== undefined && v !== null) clean[k] = v;
+            if (v) clean[k] = v;
         });
         router.get('/explore', clean, {
             preserveState: true,
@@ -54,32 +43,13 @@ export default function Explore({ products, categories, formats, softwares, pric
         });
     };
 
-    const applyPriceRange = (nextMin: number, nextMax: number) => {
-        if (nextMin <= priceBounds.min && nextMax >= priceBounds.max) {
-            applyFilter({ price: '', min_price: '', max_price: '' });
-            return;
-        }
-        applyFilter({
-            price: '',
-            min_price: String(nextMin),
-            max_price: nextMax >= priceBounds.max ? '' : String(nextMax),
-        });
-    };
-
     const clearFilters = () => {
         setQ('');
         router.get('/explore', {}, { preserveState: true, replace: true });
     };
 
-    const hasActiveFilters = Boolean(
-        filters.q ||
-            filters.category ||
-            filters.price ||
-            filters.min_price ||
-            filters.max_price ||
-            filters.format ||
-            filters.software
-    );
+    const hasActiveFilters =
+        Boolean(filters.q || filters.category || filters.access || filters.asset_type || filters.format || filters.software);
 
     return (
         <StorefrontLayout initialSearch={filters.q}>
@@ -122,8 +92,6 @@ export default function Explore({ products, categories, formats, softwares, pric
                         >
                             <option value="newest">Newest</option>
                             <option value="popular">Most Popular</option>
-                            <option value="price_asc">Price: Low to High</option>
-                            <option value="price_desc">Price: High to Low</option>
                         </select>
 
                         <button
@@ -208,16 +176,55 @@ export default function Explore({ products, categories, formats, softwares, pric
                                 </div>
                             </div>
 
-                            <PriceRangeSlider
-                                minLimit={priceBounds.min}
-                                maxLimit={priceBounds.max}
-                                step={priceBounds.step}
-                                valueMin={activeMinPrice}
-                                valueMax={activeMaxPrice}
-                                histogram={priceBounds.histogram}
-                                onApply={applyPriceRange}
-                                onClear={() => applyFilter({ price: '', min_price: '', max_price: '' })}
-                            />
+                            <div className="p-5 space-y-2.5">
+                                <div className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                                    <Lock className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>Access Type</span>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {[
+                                        { key: '', label: 'All Assets' },
+                                        { key: 'free', label: 'Free Assets' },
+                                        { key: 'subscription', label: 'Subscription Assets' },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.key}
+                                            type="button"
+                                            onClick={() => applyFilter({ access: opt.key })}
+                                            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                                                filters.access === opt.key
+                                                    ? 'bg-[#28A745] text-white shadow-xs font-semibold'
+                                                    : 'text-zinc-700 hover:bg-zinc-100'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="p-5 space-y-2.5">
+                                <label
+                                    htmlFor="filter-asset-type"
+                                    className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5"
+                                >
+                                    <Layers className="w-3.5 h-3.5 text-[#28A745]" />
+                                    <span>Asset Type</span>
+                                </label>
+                                <select
+                                    id="filter-asset-type"
+                                    value={filters.asset_type}
+                                    onChange={(e) => applyFilter({ asset_type: e.target.value })}
+                                    className="w-full rounded-xl bg-[#F8F9FB] border border-zinc-200 hover:border-zinc-300 px-3.5 py-2.5 text-sm font-medium text-zinc-800 focus:outline-none focus:bg-white focus:border-[#28A745] transition-colors"
+                                >
+                                    <option value="">All asset types</option>
+                                    {assetTypes.map((t) => (
+                                        <option key={t.key} value={t.key}>
+                                            {t.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
 
                             <div className="p-5 space-y-2.5">
                                 <label
@@ -286,17 +293,11 @@ export default function Explore({ products, categories, formats, softwares, pric
                             </div>
                         ) : (
                             <>
-                                {filters.category === 'audio-packs' ||
-                                (products.data.length > 0 &&
-                                    products.data.every((p) => p.product_type === 'audio_pack')) ? (
-                                    <AudioTrackList tracks={products.data} />
-                                ) : (
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                                        {products.data.map((p) => (
-                                            <ProductCard key={p.id} product={p} />
-                                        ))}
-                                    </div>
-                                )}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                                    {products.data.map((p) => (
+                                        <ProductCard key={p.id} product={p} />
+                                    ))}
+                                </div>
 
                                 {products.links.length > 3 && (
                                     <div className="mt-8 flex flex-wrap justify-center gap-2">

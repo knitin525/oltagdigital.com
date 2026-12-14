@@ -30,14 +30,16 @@ export interface ProductCardData {
     slug: string;
     short_description: string;
     product_type: string;
+    asset_type: string;
+    asset_type_label: string;
     file_format: string;
-    price_paise: number;
-    sale_price_paise: number | null;
-    effective_price_paise: number;
+    file_size_bytes: number;
+    file_size_formatted: string;
     is_free: boolean;
+    access_type: 'free' | 'subscription';
     is_featured?: boolean;
     is_demo?: boolean;
-    preview_type?: 'gallery' | 'audio' | 'video';
+    preview_type?: 'gallery' | 'audio' | 'video' | 'website' | 'font' | '3d' | 'presentation';
     video_preview?: VideoPreviewData | null;
     live_preview_url?: string | null;
     audio_preview_url?: string | null;
@@ -50,6 +52,47 @@ export interface ProductCardData {
         name: string;
         slug: string;
     } | null;
+}
+
+export interface SubscriptionPlanSummary {
+    id: number;
+    name: string;
+    slug: string;
+    billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
+    download_limit: number;
+    quota_reset_interval: 'monthly' | 'yearly' | 'never';
+    billing_price_paise: number;
+}
+
+export interface SubscriptionQuotaSummary {
+    has_active_subscription: boolean;
+    status: 'active' | 'cancelled' | 'expired' | 'none';
+    subscription_id?: number;
+    plan: SubscriptionPlanSummary | null;
+    downloads_used: number;
+    download_limit: number;
+    downloads_remaining: number | null;
+    reset_date: string | null;
+    ends_at: string | null;
+    is_exhausted: boolean;
+}
+
+export interface AssetFieldSchema {
+    key: string;
+    label: string;
+    type: 'text' | 'number' | 'select' | 'boolean' | 'url';
+    options?: string[];
+    placeholder?: string;
+}
+
+export interface AssetTypeSchema {
+    key: string;
+    label: string;
+    preview_type: 'gallery' | 'audio' | 'video' | 'website' | 'font' | '3d' | 'presentation';
+    auto_thumbnail: boolean;
+    default_icon: string;
+    accepted_extensions: string[];
+    fields: AssetFieldSchema[];
 }
 
 export interface BundleCardData {
@@ -81,6 +124,7 @@ export interface SharedProps {
     impersonating?: boolean;
     cartCount: number;
     wishlistProductIds: number[];
+    subscriptionQuota?: SubscriptionQuotaSummary | null;
     support: {
         support_email?: string;
         support_phone?: string;

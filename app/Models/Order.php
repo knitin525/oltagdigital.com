@@ -10,6 +10,8 @@ class Order extends Model
 {
     protected $fillable = [
         'order_number',
+        'order_type',
+        'subscription_plan_id',
         'user_id',
         'customer_name',
         'customer_email',
@@ -51,6 +53,11 @@ class Order extends Model
     public function coupon(): BelongsTo
     {
         return $this->belongsTo(Coupon::class);
+    }
+
+    public function subscriptionPlan(): BelongsTo
+    {
+        return $this->belongsTo(SubscriptionPlan::class, 'subscription_plan_id');
     }
 
     public function items(): HasMany

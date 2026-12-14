@@ -9,16 +9,18 @@ export function formatInr(paise: number): string {
     }).format(rupees);
 }
 
-export function formatBytes(bytes: number): string {
-    if (!bytes || bytes <= 0) return '0 KB';
-    const units = ['B', 'KB', 'MB', 'GB'];
+export function formatBytes(bytes?: number | null): string {
+    if (!bytes || bytes <= 0) return 'File size unavailable';
+    if (bytes < 1024) return `${bytes} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let value = bytes / 1024;
     let i = 0;
-    let value = bytes;
     while (value >= 1024 && i < units.length - 1) {
         value /= 1024;
         i++;
     }
-    return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    const decimals = value >= 100 ? 0 : 1;
+    return `${value.toFixed(decimals)} ${units[i]}`;
 }
 
 export function formatDate(iso?: string | null): string {

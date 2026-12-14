@@ -25,7 +25,7 @@ interface Props {
 }
 
 export default function StorefrontLayout({ children, initialSearch = '' }: Props) {
-    const { auth, impersonating, cartCount, wishlistProductIds, support, flash } =
+    const { auth, impersonating, wishlistProductIds, subscriptionQuota, support, flash } =
         usePage<SharedProps>().props;
     const { currency, changeCurrency } = useCurrency();
     const [search, setSearch] = useState(initialSearch);
@@ -169,8 +169,11 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             <Link href="/explore" className="hover:text-[#28A745] transition-colors">
                                 Explore
                             </Link>
-                            <Link href="/bundles" className="hover:text-[#28A745] transition-colors">
-                                Bundles
+                            <Link href="/categories" className="hover:text-[#28A745] transition-colors">
+                                Categories
+                            </Link>
+                            <Link href="/pricing" className="hover:text-[#28A745] transition-colors">
+                                Pricing
                             </Link>
                             <Link href="/support" className="hover:text-[#28A745] transition-colors">
                                 Support
@@ -220,18 +223,28 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             </Link>
                         )}
 
-                        <Link
-                            href="/cart"
-                            aria-label="Shopping Cart"
-                            className="relative p-2 rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 transition-colors"
-                        >
-                            <ShoppingBag className="w-5 h-5" />
-                            {cartCount > 0 && (
-                                <span className="absolute -top-0.5 -right-0.5 bg-[#28A745] text-white text-[10px] font-bold rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
-                                    {cartCount}
+                        {subscriptionQuota?.has_active_subscription ? (
+                            <Link
+                                href="/dashboard"
+                                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#28A745] hover:bg-emerald-100 transition-colors shrink-0"
+                            >
+                                <Zap className="w-3.5 h-3.5" />
+                                <span>
+                                    {subscriptionQuota.plan?.name}:{' '}
+                                    {subscriptionQuota.downloads_remaining === null
+                                        ? 'Unlimited'
+                                        : `${subscriptionQuota.downloads_remaining} left`}
                                 </span>
-                            )}
-                        </Link>
+                            </Link>
+                        ) : (
+                            <Link
+                                href="/pricing"
+                                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#28A745] hover:bg-emerald-100 transition-colors shrink-0"
+                            >
+                                <Zap className="w-3.5 h-3.5" />
+                                <span>Plans</span>
+                            </Link>
+                        )}
 
                         {auth.user ? (
                             <div className="hidden sm:flex items-center gap-2 shrink-0">
@@ -301,6 +314,9 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                         <div className="grid grid-cols-2 gap-2 text-sm font-medium">
                             <Link href="/explore" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Explore
+                            </Link>
+                            <Link href="/categories" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
+                                Categories
                             </Link>
                             <Link href="/bundles" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Bundles

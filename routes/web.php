@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminProductController;
 use App\Http\Controllers\Admin\AdminSecurityController;
 use App\Http\Controllers\Admin\AdminSettingsController;
+use App\Http\Controllers\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\GoogleDriveController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CustomerDashboardController;
 use App\Http\Controllers\DownloadController;
 use App\Http\Controllers\StorefrontController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WishlistController;
 use Illuminate\Support\Facades\Route;
@@ -35,6 +37,13 @@ Route::get('/categories', [StorefrontController::class, 'categories'])->name('ca
 Route::get('/bundles', [StorefrontController::class, 'bundles'])->name('bundles');
 Route::get('/bundles/{slug}', [StorefrontController::class, 'bundleShow'])->name('bundles.show');
 Route::get('/products/{slug}', [StorefrontController::class, 'productShow'])->name('products.show');
+Route::get('/pricing', [SubscriptionController::class, 'pricing'])->name('pricing');
+Route::redirect('/subscriptions', '/pricing')->name('subscriptions.index');
+Route::post('/products/{product}/download', [DownloadController::class, 'requestDownload'])
+    ->middleware('throttle:commerce')
+    ->name('products.download');
+Route::get('/downloads/free/{product}/{file}', [DownloadController::class, 'download'])
+    ->name('downloads.free-file');
 Route::get('/support', [StorefrontController::class, 'support'])->name('support');
 Route::get('/about', [StorefrontController::class, 'about'])->name('about');
 Route::get('/privacy-policy', [StorefrontController::class, 'privacyPolicy'])->name('privacy-policy');
@@ -82,6 +91,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/products/{product}/claim-free', [CheckoutController::class, 'claimFree'])->middleware('throttle:commerce')->name('products.claim-free');
 
     Route::get('/dashboard', [CustomerDashboardController::class, 'dashboard'])->name('customer.dashboard');
+    Route::post('/subscriptions/create-order', [SubscriptionController::class, 'createOrder'])->middleware('throttle:commerce')->name('subscriptions.create-order');
+    Route::post('/subscriptions/verify', [SubscriptionController::class, 'verifyPayment'])->middleware('throttle:commerce')->name('subscriptions.verify');
+    Route::post('/subscriptions/cancel', [SubscriptionController::class, 'cancel'])->name('subscriptions.cancel');
     Route::redirect('/user', '/dashboard')->name('customer.user-alias');
     Route::redirect('/user/dashboard', '/dashboard')->name('customer.user-dashboard-alias');
     Route::get('/my-downloads', [CustomerDashboardController::class, 'index'])->name('customer.downloads');
@@ -132,6 +144,14 @@ Route::middleware(['auth', 'admin', 'throttle:admin'])->prefix('admin')->name('a
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::post('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+
+    Route::get('/subscription-plans', [AdminSubscriptionController::class, 'plans'])->name('subscription-plans.index');
+    Route::post('/subscription-plans', [AdminSubscriptionController::class, 'storePlan'])->name('subscription-plans.store');
+    Route::put('/subscription-plans/{plan}', [AdminSubscriptionController::class, 'updatePlan'])->name('subscription-plans.update');
+    Route::post('/subscription-plans/{plan}/toggle', [AdminSubscriptionController::class, 'togglePlanStatus'])->name('subscription-plans.toggle');
+    Route::delete('/subscription-plans/{plan}', [AdminSubscriptionController::class, 'destroyPlan'])->name('subscription-plans.destroy');
+    Route::get('/subscribers', [AdminSubscriptionController::class, 'subscribers'])->name('subscribers.index');
+    Route::get('/downloads', [AdminSubscriptionController::class, 'downloads'])->name('downloads.index');
 
     Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
