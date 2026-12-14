@@ -385,6 +385,10 @@ class StorefrontController extends Controller
         $resolvedAssetType = $this->resolveEffectiveAssetType($product);
         $isAudioProduct = in_array($resolvedAssetType, ['music', 'sound_effect'], true)
             || $product->preview_type === 'audio';
+        $isVideoProduct = in_array($resolvedAssetType, ['video_footage', 'video_template', 'motion_graphics'], true)
+            || $product->preview_type === 'video';
+
+        $relatedAudio = $isVideoProduct ? $this->resolveRelatedAudioForVideo($product) : null;
 
         $related = Product::query()
             ->published()
@@ -462,6 +466,7 @@ class StorefrontController extends Controller
             'downloadState' => $downloadState,
             'alreadyOwned' => $alreadyOwned,
             'isAdminPreview' => $isAdminPreview,
+            'relatedAudio' => $relatedAudio,
             'relatedProducts' => $related,
         ]);
     }
@@ -778,6 +783,82 @@ class StorefrontController extends Controller
                 'file_format' => $p->file_format,
                 'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             ]),
+        ];
+    }
+
+    /**
+     * Resolve an explicit or auto-suggested matching audio track for video products.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function resolveRelatedAudioForVideo(Product $videoProduct): ?array
+    {
+        $audioScope = function ($q): void {
+            $q->whereIn('asset_type', ['music', 'sound_effect'])
+                ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                ->orWhere('preview_type', 'audio');
+        };
+
+        $explicitId = $videoProduct->metadata['related_audio_id'] ?? null;
+        if (is_numeric($explicitId) && (int) $explicitId > 0) {
+            $explicit = Product::query()
+                ->published()
+                ->where('id', (int) $explicitId)
+                ->where($audioScope)
+                ->with(['category:id,name,slug', 'activeFiles'])
+                ->first();
+
+            if ($explicit) {
+                return [
+                    ...$this->serializeProductCard($explicit),
+                    'is_explicit_match' => true,
+                ];
+            }
+        }
+
+        $tags = collect($videoProduct->tags ?? [])
+            ->filter(fn ($t) => is_string($t) && trim($t) !== '')
+            ->map(fn ($t) => trim($t))
+            ->take(5)
+            ->values();
+
+        $candidate = null;
+        if ($tags->isNotEmpty()) {
+            $candidate = Product::query()
+                ->published()
+                ->where('id', '!=', $videoProduct->id)
+                ->where($audioScope)
+                ->where(function ($q) use ($tags) {
+                    foreach ($tags as $tag) {
+                        $q->orWhere('tags', 'like', "%{$tag}%")
+                            ->orWhere('title', 'like', "%{$tag}%");
+                    }
+                })
+                ->with(['category:id,name,slug', 'activeFiles'])
+                ->orderByDesc('download_count')
+                ->latest('published_at')
+                ->first();
+        }
+
+        if (! $candidate) {
+            $candidate = Product::query()
+                ->published()
+                ->where('id', '!=', $videoProduct->id)
+                ->where($audioScope)
+                ->with(['category:id,name,slug', 'activeFiles'])
+                ->orderByDesc('is_featured')
+                ->orderByDesc('download_count')
+                ->latest('published_at')
+                ->first();
+        }
+
+        if (! $candidate) {
+            return null;
+        }
+
+        return [
+            ...$this->serializeProductCard($candidate),
+            'is_explicit_match' => false,
         ];
     }
 

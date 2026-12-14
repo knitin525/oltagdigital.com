@@ -74,11 +74,16 @@ interface ProductDetailData {
     file_size_formatted: string;
 }
 
+interface RelatedAudioItem extends ProductCardData {
+    is_explicit_match?: boolean;
+}
+
 interface Props {
     product: ProductDetailData;
     downloadState: 'free' | 'eligible' | 'subscribe_required' | 'quota_exhausted' | 'expired' | 'unavailable';
     alreadyOwned: boolean;
     isAdminPreview: boolean;
+    relatedAudio?: RelatedAudioItem | null;
     relatedProducts: ProductCardData[];
 }
 
@@ -87,6 +92,7 @@ export default function ProductDetail({
     downloadState,
     alreadyOwned,
     isAdminPreview,
+    relatedAudio = null,
     relatedProducts,
 }: Props) {
     const { auth, wishlistProductIds, subscriptionQuota } = usePage<SharedProps>().props;
@@ -100,6 +106,9 @@ export default function ProductDetail({
     const [audioProgress, setAudioProgress] = useState(0);
     const [audioCurrentTime, setAudioCurrentTime] = useState(0);
     const [audioDuration, setAudioDuration] = useState(0);
+    const relatedAudioRef = useRef<HTMLAudioElement | null>(null);
+    const [relatedAudioPlaying, setRelatedAudioPlaying] = useState(false);
+    const [relatedAudioDownloading, setRelatedAudioDownloading] = useState(false);
 
     const isFree = product.is_free || product.access_type === 'free';
     const isAudio =
@@ -110,6 +119,7 @@ export default function ProductDetail({
         product.product_type === 'audio' ||
         product.product_type === 'sound_effect';
     const isVideo =
+        product.preview_type === 'video' ||
         product.asset_type === 'video_footage' ||
         product.asset_type === 'video_template' ||
         product.asset_type === 'motion_graphics';
@@ -193,6 +203,77 @@ export default function ProductDetail({
         const m = Math.floor(sec / 60);
         const s = Math.floor(sec % 60);
         return `${m}:${s.toString().padStart(2, '0')}`;
+    };
+
+    useEffect(() => {
+        if (!relatedAudio?.audio_preview_url) return;
+        const relAudio = new Audio(relatedAudio.audio_preview_url);
+        relAudio.preload = 'metadata';
+        relatedAudioRef.current = relAudio;
+
+        const onEnded = () => setRelatedAudioPlaying(false);
+        relAudio.addEventListener('ended', onEnded);
+
+        return () => {
+            relAudio.pause();
+            relAudio.removeEventListener('ended', onEnded);
+            relatedAudioRef.current = null;
+        };
+    }, [relatedAudio?.audio_preview_url]);
+
+    const toggleRelatedAudio = () => {
+        const relAudio = relatedAudioRef.current;
+        if (!relAudio) return;
+        if (relatedAudioPlaying) {
+            relAudio.pause();
+            setRelatedAudioPlaying(false);
+        } else {
+            relAudio
+                .play()
+                .then(() => setRelatedAudioPlaying(true))
+                .catch(() => setRelatedAudioPlaying(false));
+        }
+    };
+
+    const handleRelatedAudioDownload = async () => {
+        if (!relatedAudio) return;
+        if (relatedAudio.download_url) {
+            window.location.href = relatedAudio.download_url;
+            return;
+        }
+        setRelatedAudioDownloading(true);
+        try {
+            const csrf =
+                document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
+            const res = await fetch(`/products/${relatedAudio.id}/download`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                },
+                body: JSON.stringify({}),
+            });
+            if (res.status === 401) {
+                router.visit(`/login?redirect=${encodeURIComponent(`/products/${relatedAudio.slug}`)}`);
+                return;
+            }
+            if (res.status === 403) {
+                router.visit('/pricing');
+                return;
+            }
+            const json = await res.json();
+            if (res.ok && json?.download_url) {
+                window.location.href = json.download_url;
+                setTimeout(() => router.reload({ only: ['subscriptionQuota'] }), 1200);
+            } else {
+                router.visit(`/products/${relatedAudio.slug}`);
+            }
+        } catch {
+            router.visit(`/products/${relatedAudio.slug}`);
+        } finally {
+            setRelatedAudioDownloading(false);
+        }
     };
     const livePreviewUrl =
         product.live_preview_url ||
@@ -320,7 +401,12 @@ export default function ProductDetail({
     };
 
     const metaEntries = Object.entries(product.metadata || {}).filter(
-        ([k, v]) => k !== 'live_preview_url' && v !== '' && v !== null && v !== undefined
+        ([k, v]) =>
+            k !== 'live_preview_url' &&
+            k !== 'related_audio_id' &&
+            v !== '' &&
+            v !== null &&
+            v !== undefined
     );
 
     return (
@@ -703,6 +789,107 @@ export default function ProductDetail({
                                             </div>
                                         </div>
                                     ))}
+                                </div>
+                            )}
+
+                            {/* Envato-Style Right-Bottom Related Audio Card on Video Pages */}
+                            {isVideo && (
+                                <div className="pt-4 border-t border-zinc-100 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                                            {relatedAudio?.is_explicit_match
+                                                ? 'Featured Audio in This Video'
+                                                : 'Related Audio Track'}
+                                        </span>
+                                        <Link
+                                            href="/audio"
+                                            className="text-[11px] font-semibold text-[#28A745] hover:underline"
+                                        >
+                                            All Audio →
+                                        </Link>
+                                    </div>
+
+                                    {relatedAudio ? (
+                                        <div className="rounded-2xl bg-[#141619] border border-zinc-800 p-3.5 text-white flex items-center gap-3">
+                                            {relatedAudio.audio_preview_url ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleRelatedAudio}
+                                                    aria-label={
+                                                        relatedAudioPlaying
+                                                            ? `Pause ${relatedAudio.title}`
+                                                            : `Play ${relatedAudio.title}`
+                                                    }
+                                                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                                                        relatedAudioPlaying
+                                                            ? 'bg-[#28A745] text-white'
+                                                            : 'bg-sky-500/20 text-sky-400 hover:bg-[#28A745] hover:text-white border border-sky-500/30'
+                                                    }`}
+                                                >
+                                                    {relatedAudioPlaying ? (
+                                                        <Pause className="w-4 h-4 fill-current" />
+                                                    ) : (
+                                                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                                                    )}
+                                                </button>
+                                            ) : (
+                                                <Link
+                                                    href={`/products/${relatedAudio.slug}`}
+                                                    className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center justify-center shrink-0"
+                                                >
+                                                    <Music className="w-4 h-4" />
+                                                </Link>
+                                            )}
+
+                                            <div className="min-w-0 flex-1">
+                                                <Link
+                                                    href={`/products/${relatedAudio.slug}`}
+                                                    className="font-display font-semibold text-sm text-white hover:text-[#4ADE80] truncate block transition-colors"
+                                                >
+                                                    {relatedAudio.title}
+                                                </Link>
+                                                <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                                                    {relatedAudio.is_explicit_match
+                                                        ? 'Featured song in this template'
+                                                        : 'Matching audio for this video'}
+                                                    {relatedAudio.file_format
+                                                        ? ` · ${relatedAudio.file_format}`
+                                                        : ''}
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={handleRelatedAudioDownload}
+                                                disabled={relatedAudioDownloading}
+                                                title={`Download ${relatedAudio.title}`}
+                                                aria-label={`Download ${relatedAudio.title}`}
+                                                className="p-2 rounded-xl bg-zinc-800 hover:bg-[#28A745] text-zinc-200 hover:text-white transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <Download className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <Link
+                                            href="/audio"
+                                            className="rounded-2xl bg-[#141619] border border-zinc-800 hover:border-[#28A745] p-3.5 text-white flex items-center justify-between gap-3 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <span className="w-10 h-10 rounded-xl bg-[#28A745]/20 text-[#4ADE80] flex items-center justify-center shrink-0">
+                                                    <Music className="w-4 h-4" />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <div className="font-display font-semibold text-sm truncate">
+                                                        Find Royalty-Free Audio
+                                                    </div>
+                                                    <div className="text-[11px] text-zinc-400 truncate">
+                                                        Preview music &amp; SFX for this video
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <ArrowRight className="w-4 h-4 text-[#4ADE80] shrink-0" />
+                                        </Link>
+                                    )}
                                 </div>
                             )}
                         </div>

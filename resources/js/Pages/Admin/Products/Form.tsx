@@ -79,9 +79,17 @@ interface DriveFolder {
     name: string;
 }
 
+interface AudioOption {
+    id: number;
+    title: string;
+    file_format: string;
+    access_type: string;
+}
+
 interface Props {
     product: ProductData | null;
     categories: CategoryOption[];
+    audioOptions?: AudioOption[];
     assetSchema: AssetTypeSchema[];
     googleDriveConnected: boolean;
     googleDriveCanUpload: boolean;
@@ -95,6 +103,7 @@ export default function ProductForm(props: Props) {
 function ProductFormInner({
     product,
     categories,
+    audioOptions = [],
     assetSchema,
     googleDriveConnected,
     googleDriveCanUpload,
@@ -121,6 +130,7 @@ function ProductFormInner({
         software_requirements: string;
         tags: string;
         metadata: Record<string, string | number | boolean>;
+        related_audio_id: string;
         access_type: 'free' | 'subscription';
         license_type: 'personal' | 'commercial' | 'extended' | 'custom';
         license_terms: string;
@@ -151,6 +161,9 @@ function ProductFormInner({
         software_requirements: product?.software_requirements ?? '',
         tags: product?.tags ?? '',
         metadata: product?.metadata ?? {},
+        related_audio_id: product?.metadata?.related_audio_id
+            ? String(product.metadata.related_audio_id)
+            : '',
         access_type: product?.access_type ?? 'subscription',
         license_type: product?.license_type ?? 'commercial',
         license_terms: product?.license_terms ?? '',
@@ -765,20 +778,51 @@ function ProductFormInner({
                                 ))}
 
                                 {isVideoType && (
-                                    <div className="sm:col-span-2">
-                                        <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                                            Preview Video URL (YouTube or direct HTTPS .mp4)
-                                        </label>
-                                        <input
-                                            type="url"
-                                            value={data.video_preview_url}
-                                            onChange={(e) =>
-                                                setData('video_preview_url', e.target.value)
-                                            }
-                                            placeholder="https://www.youtube.com/watch?v=... or https://.../preview.mp4"
-                                            className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
-                                        />
-                                    </div>
+                                    <>
+                                        <div className="sm:col-span-2">
+                                            <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                                                Preview Video URL (YouTube or direct HTTPS .mp4)
+                                            </label>
+                                            <input
+                                                type="url"
+                                                value={data.video_preview_url}
+                                                onChange={(e) =>
+                                                    setData('video_preview_url', e.target.value)
+                                                }
+                                                placeholder="https://www.youtube.com/watch?v=... or https://.../preview.mp4"
+                                                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
+                                            />
+                                        </div>
+
+                                        <div className="sm:col-span-2">
+                                            <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                                                Related / Featured Audio Track (Optional)
+                                            </label>
+                                            <select
+                                                value={data.related_audio_id}
+                                                onChange={(e) =>
+                                                    setData('related_audio_id', e.target.value)
+                                                }
+                                                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm bg-white"
+                                            >
+                                                <option value="">
+                                                    Auto-suggest matching audio track
+                                                </option>
+                                                {audioOptions.map((audio) => (
+                                                    <option key={audio.id} value={audio.id}>
+                                                        {audio.title} ({audio.file_format} ·{' '}
+                                                        {audio.access_type === 'free'
+                                                            ? 'Free'
+                                                            : 'Subscription'}
+                                                        )
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <p className="text-[11px] text-zinc-500 mt-1">
+                                                Shown at the bottom-right of the video page so visitors can preview and download the matching music/SFX directly.
+                                            </p>
+                                        </div>
+                                    </>
                                 )}
                             </div>
                         </div>

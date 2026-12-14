@@ -173,4 +173,63 @@ class VideoPreviewTest extends TestCase
         $this->assertSame('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $ytProduct->thumbnail_path);
         $this->assertSame('auto_video_frame', $ytProduct->thumbnail_source);
     }
+
+    public function test_video_product_exposes_explicit_or_auto_matched_related_audio(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'Video Templates', 'slug' => 'video-templates']);
+
+        $audio = Product::create([
+            'category_id' => $category->id,
+            'title' => 'Digital Sting Logo',
+            'slug' => 'digital-sting-logo',
+            'asset_type' => 'music',
+            'product_type' => 'audio_pack',
+            'file_format' => 'WAV',
+            'access_type' => 'free',
+            'is_free' => true,
+            'tags' => ['logo', 'sting'],
+            'preview_type' => 'audio',
+            'preview_media' => [['type' => 'audio', 'path' => 'previews/demo/sting.wav', 'label' => 'Preview']],
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        // 1. Explicit related_audio_id saved by admin
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => 'Logo Animated',
+            'asset_type' => 'video_template',
+            'category_id' => $category->id,
+            'access_type' => 'subscription',
+            'related_audio_id' => $audio->id,
+            'status' => 'published',
+        ])->assertRedirect();
+
+        $this->get('/products/logo-animated')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('relatedAudio.id', $audio->id)
+                ->where('relatedAudio.title', 'Digital Sting Logo')
+                ->where('relatedAudio.is_explicit_match', true)
+            );
+
+        // 2. Auto-suggested matching audio when no related_audio_id is chosen
+        Product::create([
+            'category_id' => $category->id,
+            'title' => 'Logo Reveal Template',
+            'slug' => 'logo-reveal-template',
+            'asset_type' => 'video_template',
+            'access_type' => 'subscription',
+            'tags' => ['logo'],
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $this->get('/products/logo-reveal-template')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('relatedAudio.id', $audio->id)
+                ->where('relatedAudio.is_explicit_match', false)
+            );
+    }
 }

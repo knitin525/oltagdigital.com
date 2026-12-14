@@ -98,6 +98,7 @@ class AdminProductController extends Controller
         return Inertia::render('Admin/Products/Form', [
             'product' => null,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'audioOptions' => $this->audioProductOptions(),
             'assetSchema' => AssetSchemaService::frontendSchema(),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
@@ -119,6 +120,10 @@ class AdminProductController extends Controller
             $metadataInput['live_preview_url'] = $topLivePreviewUrl;
         }
         $metadata = AssetSchemaService::sanitizeMetadata($assetType, $metadataInput);
+        $relatedAudioId = $validated['related_audio_id'] ?? ($metadataInput['related_audio_id'] ?? null);
+        if (is_numeric($relatedAudioId) && (int) $relatedAudioId > 0) {
+            $metadata['related_audio_id'] = (int) $relatedAudioId;
+        }
         $livePreviewUrl = $topLivePreviewUrl ?? $this->normalizeLivePreviewUrl($metadata['live_preview_url'] ?? null);
 
         $thumbnailPath = null;
@@ -263,6 +268,7 @@ class AdminProductController extends Controller
                 ])->values()->all(),
             ],
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'audioOptions' => $this->audioProductOptions($product->id),
             'assetSchema' => AssetSchemaService::frontendSchema(),
             'googleDriveConnected' => $drive->isConnected(),
             'googleDriveCanUpload' => $drive->isConnected() && $drive->hasUploadScope(),
@@ -284,6 +290,12 @@ class AdminProductController extends Controller
             $metadataInput['live_preview_url'] = $topLivePreviewUrl;
         }
         $metadata = AssetSchemaService::sanitizeMetadata($assetType, $metadataInput);
+        $relatedAudioId = $validated['related_audio_id'] ?? ($metadataInput['related_audio_id'] ?? null);
+        if (is_numeric($relatedAudioId) && (int) $relatedAudioId > 0 && (int) $relatedAudioId !== $product->id) {
+            $metadata['related_audio_id'] = (int) $relatedAudioId;
+        } else {
+            unset($metadata['related_audio_id']);
+        }
         $livePreviewUrl = $topLivePreviewUrl ?? $this->normalizeLivePreviewUrl($metadata['live_preview_url'] ?? null);
 
         $thumbnailPath = $product->thumbnail_path;
@@ -516,6 +528,7 @@ class AdminProductController extends Controller
             'software_requirements' => ['nullable', 'string', 'max:1000'],
             'tags' => ['nullable', 'string', 'max:500'],
             'metadata' => ['nullable', 'array'],
+            'related_audio_id' => ['nullable', 'integer', 'exists:products,id'],
             'access_type' => ['nullable', 'in:free,subscription'],
             'is_free' => ['boolean'],
             'license_type' => ['nullable', 'in:personal,commercial,extended,custom'],
@@ -765,6 +778,30 @@ class AdminProductController extends Controller
                 'sort_order' => $nextOrder++,
             ]);
         }
+    }
+
+    /**
+     * @return array<int, array{id: int, title: string, file_format: string, access_type: string}>
+     */
+    private function audioProductOptions(?int $excludeProductId = null): array
+    {
+        return Product::query()
+            ->when($excludeProductId, fn ($q) => $q->where('id', '!=', $excludeProductId))
+            ->where(function ($q) {
+                $q->whereIn('asset_type', ['music', 'sound_effect'])
+                    ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                    ->orWhere('preview_type', 'audio');
+            })
+            ->orderBy('title')
+            ->get(['id', 'title', 'file_format', 'access_type', 'is_free'])
+            ->map(fn (Product $p): array => [
+                'id' => $p->id,
+                'title' => $p->title,
+                'file_format' => $p->file_format ?: 'Audio',
+                'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
+            ])
+            ->values()
+            ->all();
     }
 
     /**
