@@ -295,4 +295,52 @@ class VideoPreviewTest extends TestCase
                 })
             );
     }
+
+    public function test_homepage_exposes_all_asset_types_and_explore_matches_legacy_types(): void
+    {
+        Product::create([
+            'title' => 'Cinema Transitions Pack',
+            'slug' => 'cinema-transitions-pack',
+            'asset_type' => 'video_template',
+            'access_type' => 'subscription',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        // Legacy product with product_type='audio_pack' and asset_type='other'
+        Product::create([
+            'title' => 'Warm Lo-Fi Loops',
+            'slug' => 'warm-lo-fi-loops',
+            'asset_type' => 'other',
+            'product_type' => 'audio_pack',
+            'preview_type' => 'audio',
+            'access_type' => 'free',
+            'is_free' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('assetTypes', 18)
+                ->where('assetTypes', function ($items) {
+                    $byKey = collect($items)->keyBy('key');
+
+                    return $byKey->has('photo')
+                        && $byKey->has('sound_effect')
+                        && $byKey->has('3d_model')
+                        && $byKey['video_template']['products_count'] === 1
+                        && $byKey['music']['products_count'] === 1
+                        && $byKey['music']['href'] === '/audio?asset_type=music';
+                })
+            );
+
+        $this->get('/explore?asset_type=music')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.slug', 'warm-lo-fi-loops')
+            );
+    }
 }

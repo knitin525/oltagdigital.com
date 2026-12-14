@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowRight,
-    BookOpen,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -10,10 +9,7 @@ import {
     Code2,
     Download,
     FileCode2,
-    Film,
-    FolderOpen,
     Layers,
-    LayoutTemplate,
     Mail,
     Music,
     Palette,
@@ -28,9 +24,19 @@ import {
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
 import AudioTrackList from '@/Components/AudioTrackList';
+import { getAssetIcon } from '@/lib/assetIcons';
 import { useCurrency } from '@/lib/currency';
 import { formatInr } from '@/lib/format';
 import type { BundleCardData, Category, ProductCardData } from '@/types';
+
+interface AssetTypeShowcaseItem {
+    key: string;
+    label: string;
+    icon: string;
+    formats: string;
+    products_count: number;
+    href: string;
+}
 
 interface PlanCard {
     id: number;
@@ -47,6 +53,7 @@ interface PlanCard {
 
 interface Props {
     categories: Category[];
+    assetTypes?: AssetTypeShowcaseItem[];
     featuredProducts: ProductCardData[];
     newArrivals: ProductCardData[];
     audioTracks?: ProductCardData[];
@@ -86,6 +93,7 @@ const faqs = [
 
 export default function Home({
     categories,
+    assetTypes = [],
     featuredProducts,
     newArrivals,
     audioTracks = [],
@@ -104,14 +112,17 @@ export default function Home({
         router.get('/explore', heroSearch.trim() ? { q: heroSearch.trim() } : {});
     };
 
-    const getCategoryIcon = (slug: string) => {
-        if (slug.includes('vector')) return PenTool;
-        if (slug.includes('design') || slug.includes('template')) return LayoutTemplate;
-        if (slug.includes('audio') || slug.includes('music')) return Music;
-        if (slug.includes('ebook') || slug.includes('book') || slug.includes('guide')) return BookOpen;
-        if (slug.includes('video') || slug.includes('preset')) return Film;
-        return FolderOpen;
-    };
+    const assetShowcaseItems: AssetTypeShowcaseItem[] =
+        assetTypes.length > 0
+            ? assetTypes
+            : categories.map((cat) => ({
+                  key: cat.slug,
+                  label: cat.name,
+                  icon: cat.slug,
+                  formats: cat.description || `${cat.products_count ?? 0} downloadable packs`,
+                  products_count: cat.products_count ?? 0,
+                  href: `/explore?category=${cat.slug}`,
+              }));
 
     const submitNewsletter = (e: React.FormEvent) => {
         e.preventDefault();
@@ -432,26 +443,26 @@ export default function Home({
                 </div>
             </section>
 
-            {/* 4. Categories Showcase (Matched Category Icons) */}
-            {categories.length > 0 && (
+            {/* 4. All Digital Asset Types Showcase */}
+            {assetShowcaseItems.length > 0 && (
                 <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
                     <div className="text-center max-w-2xl mx-auto mb-9">
                         <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-zinc-900">
                             Digital Assets We Craft
                         </h2>
                         <p className="text-base text-zinc-600 mt-2">
-                            Jump straight into the category you need — every pack is tested and ready
+                            Jump straight into the asset type you need — every pack is tested and ready
                             for immediate download.
                         </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {categories.map((cat, idx) => {
-                            const CatIcon = getCategoryIcon(cat.slug);
+                        {assetShowcaseItems.map((item, idx) => {
+                            const AssetIcon = getAssetIcon(item.icon || item.key);
                             return (
                                 <Link
-                                    key={cat.id}
-                                    href={`/explore?category=${cat.slug}`}
+                                    key={item.key}
+                                    href={item.href}
                                     className="group flex items-center gap-4 rounded-2xl bg-[#F8F9FB] hover:bg-white border border-zinc-200 hover:border-[#28A745] p-5 transition-all hover:shadow-md"
                                 >
                                     <div
@@ -463,18 +474,18 @@ export default function Home({
                                                   : 'bg-indigo-100 text-indigo-700'
                                         }`}
                                     >
-                                        <CatIcon className="w-6 h-6" />
+                                        <AssetIcon className="w-6 h-6" />
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="font-display font-bold text-base text-zinc-900 group-hover:text-[#28A745] truncate">
-                                            {cat.name}
+                                            {item.label}
                                         </div>
                                         <div className="text-xs sm:text-sm text-zinc-500 truncate">
-                                            {cat.description || `${cat.products_count ?? 0} downloadable packs`}
+                                            {item.formats}
                                         </div>
                                     </div>
-                                    <span className="text-sm font-semibold text-zinc-400 group-hover:text-[#28A745]">
-                                        {cat.products_count ?? 0} →
+                                    <span className="text-sm font-semibold text-zinc-400 group-hover:text-[#28A745] shrink-0">
+                                        {item.products_count} →
                                     </span>
                                 </Link>
                             );

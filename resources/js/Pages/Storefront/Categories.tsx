@@ -1,7 +1,8 @@
 import React from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowRight, FolderOpen } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
+import { getAssetIcon } from '@/lib/assetIcons';
 import type { Category } from '@/types';
 
 export default function Categories({ categories }: { categories: Category[] }) {
@@ -15,31 +16,34 @@ export default function Categories({ categories }: { categories: Category[] }) {
                 </p>
 
                 <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {categories.map((cat) => (
-                        <Link
-                            key={cat.id}
-                            href={`/explore?category=${cat.slug}`}
-                            className="group rounded-2xl bg-[#F8F9FB] hover:bg-white border border-zinc-200 hover:border-[#28A745] p-6 flex flex-col justify-between gap-4 transition-all hover:shadow-lg"
-                        >
-                            <div>
-                                <div className="w-11 h-11 rounded-xl bg-emerald-100 text-[#28A745] flex items-center justify-center mb-4">
-                                    <FolderOpen className="w-5 h-5" />
+                    {categories.map((cat) => {
+                        const CatIcon = getAssetIcon(cat.slug || cat.name);
+                        return (
+                            <Link
+                                key={cat.id}
+                                href={`/explore?category=${cat.slug}`}
+                                className="group rounded-2xl bg-[#F8F9FB] hover:bg-white border border-zinc-200 hover:border-[#28A745] p-6 flex flex-col justify-between gap-4 transition-all hover:shadow-lg"
+                            >
+                                <div>
+                                    <div className="w-11 h-11 rounded-xl bg-emerald-100 text-[#28A745] flex items-center justify-center mb-4">
+                                        <CatIcon className="w-5 h-5" />
+                                    </div>
+                                    <h2 className="font-display font-bold text-xl text-zinc-900 group-hover:text-[#28A745]">
+                                        {cat.name}
+                                    </h2>
+                                    {cat.description && (
+                                        <p className="text-sm text-zinc-600 mt-2">{cat.description}</p>
+                                    )}
                                 </div>
-                                <h2 className="font-display font-bold text-xl text-zinc-900 group-hover:text-[#28A745]">
-                                    {cat.name}
-                                </h2>
-                                {cat.description && (
-                                    <p className="text-sm text-zinc-600 mt-2">{cat.description}</p>
-                                )}
-                            </div>
-                            <div className="flex items-center justify-between pt-4 border-t border-zinc-200 text-xs font-semibold">
-                                <span className="text-zinc-500">{cat.products_count ?? 0} products</span>
-                                <span className="text-[#28A745] inline-flex items-center gap-1">
-                                    Browse <ArrowRight className="w-3.5 h-3.5" />
-                                </span>
-                            </div>
-                        </Link>
-                    ))}
+                                <div className="flex items-center justify-between pt-4 border-t border-zinc-200 text-xs font-semibold">
+                                    <span className="text-zinc-500">{cat.products_count ?? 0} products</span>
+                                    <span className="text-[#28A745] inline-flex items-center gap-1">
+                                        Browse <ArrowRight className="w-3.5 h-3.5" />
+                                    </span>
+                                </div>
+                            </Link>
+                        );
+                    })}
                 </div>
             </div>
         </StorefrontLayout>

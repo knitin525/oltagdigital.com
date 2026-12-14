@@ -27,12 +27,65 @@ use Inertia\Response;
 
 class StorefrontController extends Controller
 {
+    private const LEGACY_ASSET_MAP = [
+        'audio_pack' => 'music',
+        'audio' => 'music',
+        'sound_effect' => 'sound_effect',
+        'psd' => 'graphic_template',
+        'design_template' => 'graphic_template',
+        'preset' => 'lightroom_preset',
+        'video_template' => 'video_template',
+        'video_footage' => 'video_footage',
+        'motion_graphics' => 'motion_graphics',
+        'vector' => 'vector',
+        'website_template' => 'website_template',
+        'ui_kit' => 'ui_kit',
+        'font' => 'font',
+        'photo' => 'photo',
+        'illustration' => 'illustration',
+        'presentation' => 'presentation',
+        '3d_model' => '3d_model',
+        'mockup' => 'mockup',
+        'photoshop_action' => 'photoshop_action',
+        'lightroom_preset' => 'lightroom_preset',
+    ];
+
     public function home(): Response
     {
         $categories = Category::query()
             ->active()
             ->withCount(['products' => fn ($q) => $q->published()])
             ->get();
+
+        $countsByAssetType = Product::query()
+            ->published()
+            ->select(['id', 'asset_type', 'product_type', 'preview_type'])
+            ->get()
+            ->countBy(fn (Product $p) => $this->resolveEffectiveAssetType($p));
+
+        $assetTypes = collect(AssetSchemaService::ASSET_TYPES)
+            ->map(function (array $cfg, string $key) use ($countsByAssetType) {
+                $formats = collect($cfg['accepted_extensions'] ?? [])
+                    ->reject(fn (string $ext) => $ext === 'zip')
+                    ->take(4)
+                    ->map(fn (string $ext) => strtoupper($ext))
+                    ->implode(', ');
+
+                $href = in_array($key, ['music', 'sound_effect'], true)
+                    ? '/audio?asset_type='.$key
+                    : '/explore?asset_type='.$key;
+
+                return [
+                    'key' => $key,
+                    'label' => $cfg['label'],
+                    'icon' => $cfg['default_icon'] ?? 'file-archive',
+                    'formats' => $formats !== '' ? $formats : 'Digital Pack',
+                    'products_count' => (int) ($countsByAssetType->get($key) ?? 0),
+                    'href' => $href,
+                ];
+            })
+            ->values()
+            ->all();
 
         $featuredProducts = Product::query()
             ->published()
@@ -105,6 +158,7 @@ class StorefrontController extends Controller
 
         return Inertia::render('Storefront/Home', [
             'categories' => $categories,
+            'assetTypes' => $assetTypes,
             'featuredProducts' => $featuredProducts,
             'newArrivals' => $newArrivals,
             'audioTracks' => $audioTracks,
@@ -238,7 +292,7 @@ class StorefrontController extends Controller
         }
 
         if ($assetType !== '') {
-            $query->where('asset_type', $assetType);
+            $this->applyAssetTypeFilter($query, $assetType);
         }
 
         if ($format !== '') {
@@ -737,32 +791,9 @@ class StorefrontController extends Controller
             return $assetType;
         }
 
-        $legacyMap = [
-            'audio_pack' => 'music',
-            'audio' => 'music',
-            'sound_effect' => 'sound_effect',
-            'psd' => 'graphic_template',
-            'design_template' => 'graphic_template',
-            'preset' => 'lightroom_preset',
-            'video_template' => 'video_template',
-            'video_footage' => 'video_footage',
-            'motion_graphics' => 'motion_graphics',
-            'vector' => 'vector',
-            'website_template' => 'website_template',
-            'ui_kit' => 'ui_kit',
-            'font' => 'font',
-            'photo' => 'photo',
-            'illustration' => 'illustration',
-            'presentation' => 'presentation',
-            '3d_model' => '3d_model',
-            'mockup' => 'mockup',
-            'photoshop_action' => 'photoshop_action',
-            'lightroom_preset' => 'lightroom_preset',
-        ];
-
         $legacy = strtolower(trim((string) $p->product_type));
-        if (isset($legacyMap[$legacy])) {
-            return $legacyMap[$legacy];
+        if (isset(self::LEGACY_ASSET_MAP[$legacy])) {
+            return self::LEGACY_ASSET_MAP[$legacy];
         }
 
         if ($p->preview_type === 'audio') {
@@ -770,6 +801,58 @@ class StorefrontController extends Controller
         }
 
         return $assetType !== '' ? $assetType : 'other';
+    }
+
+    /**
+     * Match products by asset_type column or legacy product_type/preview_type fallback.
+     */
+    private function applyAssetTypeFilter($query, string $assetType): void
+    {
+        if ($assetType === 'other') {
+            $nonOtherLegacy = array_keys(self::LEGACY_ASSET_MAP);
+            $query->where(function ($q) {
+                $q->where('asset_type', 'other')
+                    ->orWhereNull('asset_type')
+                    ->orWhere('asset_type', '');
+            })->where(function ($q) use ($nonOtherLegacy) {
+                $q->whereNull('product_type')
+                    ->orWhereNotIn('product_type', $nonOtherLegacy);
+            })->where(function ($q) {
+                $q->whereNull('preview_type')
+                    ->orWhere('preview_type', '!=', 'audio');
+            });
+
+            return;
+        }
+
+        $legacyKeys = array_keys(
+            array_filter(self::LEGACY_ASSET_MAP, fn (string $mapped) => $mapped === $assetType)
+        );
+
+        $query->where(function ($q) use ($assetType, $legacyKeys) {
+            $q->where('asset_type', $assetType);
+
+            if ($legacyKeys !== [] || $assetType === 'music') {
+                $q->orWhere(function ($lq) use ($assetType, $legacyKeys) {
+                    $lq->where(function ($eq) {
+                        $eq->whereNull('asset_type')
+                            ->orWhere('asset_type', '')
+                            ->orWhere('asset_type', 'other');
+                    })->where(function ($mq) use ($assetType, $legacyKeys) {
+                        $first = true;
+                        if ($legacyKeys !== []) {
+                            $mq->whereIn('product_type', $legacyKeys);
+                            $first = false;
+                        }
+                        if ($assetType === 'music') {
+                            $first
+                                ? $mq->where('preview_type', 'audio')
+                                : $mq->orWhere('preview_type', 'audio');
+                        }
+                    });
+                });
+            }
+        });
     }
 
     private function serializeBundleCard(Bundle $b): array
