@@ -18,6 +18,30 @@ export default function ProductCard({ product }: Props) {
         product.asset_type === 'music' ||
         product.asset_type === 'sound_effect';
 
+    const shortAssetName = (() => {
+        const map: Record<string, string> = {
+            photo: 'Image',
+            vector: 'Vector',
+            illustration: 'Illustration',
+            graphic_template: 'Template',
+            video_footage: 'Video',
+            video_template: 'Video Template',
+            motion_graphics: 'Motion',
+            music: 'Music',
+            sound_effect: 'Sound Effect',
+            presentation: 'Presentation',
+            website_template: 'Website',
+            ui_kit: 'UI Kit',
+            font: 'Font',
+            '3d_model': '3D Model',
+            mockup: 'Mockup',
+            photoshop_action: 'PS Action',
+            lightroom_preset: 'Preset',
+            other: 'Digital Asset',
+        };
+        return map[product.asset_type] || product.asset_type_label || 'Digital Asset';
+    })();
+
     const handleWishlistToggle = (e: React.MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
@@ -114,9 +138,14 @@ export default function ProductCard({ product }: Props) {
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-zinc-100 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-zinc-600">
-                        <FileArchive className="w-3.5 h-3.5 text-zinc-400" />
-                        {product.file_size_bytes > 0 ? product.file_size_formatted : 'Size pending'}
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-700">
+                        <FileArchive className="w-3.5 h-3.5 text-[#28A745]" />
+                        <span>{shortAssetName}</span>
+                        {product.file_size_bytes > 0 && (
+                            <span className="font-mono font-normal text-zinc-500">
+                                · {product.file_size_formatted}
+                            </span>
+                        )}
                     </span>
                     <span className="font-semibold text-[#28A745] group-hover:translate-x-0.5 transition-transform">
                         View Asset →
