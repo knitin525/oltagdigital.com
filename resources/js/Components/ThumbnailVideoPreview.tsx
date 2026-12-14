@@ -29,6 +29,16 @@ export default function ThumbnailVideoPreview({
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const hoverTimerRef = useRef<number | null>(null);
 
+    const effectiveThumbnailUrl = useMemo(() => {
+        if (thumbnailUrl) {
+            return thumbnailUrl;
+        }
+        if (videoPreview?.provider === 'youtube' && videoPreview.video_id) {
+            return `https://img.youtube.com/vi/${videoPreview.video_id}/hqdefault.jpg`;
+        }
+        return null;
+    }, [thumbnailUrl, videoPreview]);
+
     const clearHoverTimer = () => {
         if (hoverTimerRef.current !== null) {
             window.clearTimeout(hoverTimerRef.current);
@@ -208,7 +218,7 @@ export default function ThumbnailVideoPreview({
                 ) : videoPreview.provider === 'mp4' && videoPreview.src ? (
                     <video
                         src={videoPreview.src}
-                        poster={thumbnailUrl ?? undefined}
+                        poster={effectiveThumbnailUrl ?? undefined}
                         controls={!isMutedPreview}
                         muted={isMutedPreview}
                         loop={isMutedPreview}
@@ -246,11 +256,29 @@ export default function ThumbnailVideoPreview({
             onMouseLeave={handleContainerMouseLeave}
             className="relative w-full h-full"
         >
-            {thumbnailUrl ? (
+            {effectiveThumbnailUrl ? (
                 <img
-                    src={thumbnailUrl}
+                    src={effectiveThumbnailUrl}
                     alt={title}
                     loading="lazy"
+                    className={imgClassName}
+                />
+            ) : videoPreview?.provider === 'mp4' && videoPreview.src ? (
+                <video
+                    src={videoPreview.src}
+                    muted
+                    playsInline
+                    preload="auto"
+                    onLoadedData={(e) => {
+                        const v = e.currentTarget;
+                        if (v.currentTime < 0.1 && Number.isFinite(v.duration) && v.duration > 0.25) {
+                            try {
+                                v.currentTime = 0.15;
+                            } catch {
+                                // Ignore seek errors on streaming sources
+                            }
+                        }
+                    }}
                     className={imgClassName}
                 />
             ) : (

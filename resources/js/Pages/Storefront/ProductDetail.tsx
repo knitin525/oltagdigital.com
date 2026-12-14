@@ -375,6 +375,7 @@ export default function ProductDetail({
                                 ) : (
                                     <video
                                         controls
+                                        preload="metadata"
                                         poster={product.thumbnail_url ?? undefined}
                                         src={product.video_preview.src}
                                         className="w-full aspect-video bg-black"

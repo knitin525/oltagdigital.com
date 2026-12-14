@@ -123,10 +123,15 @@ class AdminProductController extends Controller
 
         $thumbnailPath = null;
         $thumbnailSource = null;
+        $thumbnailGeneratedAt = null;
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
-            $thumbnailSource = 'manual';
+            $isAutoThumb = $request->boolean('thumbnail_is_auto');
+            $thumbnailSource = $isAutoThumb ? 'auto_video_frame' : 'manual';
+            $thumbnailGeneratedAt = $isAutoThumb ? now() : null;
         }
+
+        [$uploadedVideoPath, $uploadedVideoExt] = $this->extractUploadedVideoTempInfo($request);
 
         $previewMedia = $this->storePreviewUploads($request);
 
@@ -144,6 +149,7 @@ class AdminProductController extends Controller
             $livePreviewUrl,
             $thumbnailPath,
             $thumbnailSource,
+            $thumbnailGeneratedAt,
             $previewMedia,
             $status,
             $publishedAt
@@ -169,6 +175,7 @@ class AdminProductController extends Controller
                 'license_terms' => $validated['license_terms'] ?? null,
                 'thumbnail_path' => $thumbnailPath,
                 'thumbnail_source' => $thumbnailSource,
+                'thumbnail_generated_at' => $thumbnailGeneratedAt,
                 'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
                 'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
                 'live_preview_url' => $livePreviewUrl,
@@ -186,7 +193,12 @@ class AdminProductController extends Controller
             return $product;
         });
 
-        app(ThumbnailGeneratorService::class)->processProduct($product);
+        app(ThumbnailGeneratorService::class)->processProduct(
+            $product,
+            false,
+            $uploadedVideoPath,
+            $uploadedVideoExt
+        );
 
         return redirect("/admin/products/{$product->id}/edit")
             ->with('success', "Product \"{$product->title}\" created ({$product->status}).");
@@ -276,10 +288,15 @@ class AdminProductController extends Controller
 
         $thumbnailPath = $product->thumbnail_path;
         $thumbnailSource = $product->thumbnail_source;
+        $thumbnailGeneratedAt = $product->thumbnail_generated_at;
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
-            $thumbnailSource = 'manual';
+            $isAutoThumb = $request->boolean('thumbnail_is_auto');
+            $thumbnailSource = $isAutoThumb ? 'auto_video_frame' : 'manual';
+            $thumbnailGeneratedAt = $isAutoThumb ? now() : null;
         }
+
+        [$uploadedVideoPath, $uploadedVideoExt] = $this->extractUploadedVideoTempInfo($request);
 
         $existingPreviews = $product->preview_media ?? [];
         $newPreviews = $this->storePreviewUploads($request);
@@ -312,6 +329,7 @@ class AdminProductController extends Controller
             'license_terms' => $validated['license_terms'] ?? null,
             'thumbnail_path' => $thumbnailPath,
             'thumbnail_source' => $thumbnailSource,
+            'thumbnail_generated_at' => $thumbnailGeneratedAt,
             'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
             'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
             'live_preview_url' => $livePreviewUrl,
@@ -327,7 +345,12 @@ class AdminProductController extends Controller
         $this->storeDownloadableFiles($request, $product, $replaceExistingFiles);
         $product->syncFileSizeCache();
 
-        app(ThumbnailGeneratorService::class)->processProduct($product);
+        app(ThumbnailGeneratorService::class)->processProduct(
+            $product,
+            false,
+            $uploadedVideoPath,
+            $uploadedVideoExt
+        );
 
         return back()->with('success', "Product \"{$product->title}\" updated.");
     }
@@ -514,6 +537,7 @@ class AdminProductController extends Controller
             'is_featured' => ['boolean'],
             'version' => ['nullable', 'string', 'max:40'],
             'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
+            'thumbnail_is_auto' => ['nullable', 'boolean'],
             'preview_files.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,mp3,wav,ogg,mp4,webm', 'max:102400'],
             'download_files.*' => ['nullable', 'file', 'max:512000'],
             'upload_to_google_drive' => ['boolean'],
@@ -741,6 +765,28 @@ class AdminProductController extends Controller
                 'sort_order' => $nextOrder++,
             ]);
         }
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?string}
+     */
+    private function extractUploadedVideoTempInfo(Request $request): array
+    {
+        if (! $request->hasFile('download_files')) {
+            return [null, null];
+        }
+
+        foreach ($request->file('download_files') as $file) {
+            if (! $file) {
+                continue;
+            }
+            $ext = strtolower((string) $file->getClientOriginalExtension());
+            if (in_array($ext, ['mp4', 'mov', 'webm', 'mkv'], true)) {
+                return [$file->getRealPath() ?: null, $ext];
+            }
+        }
+
+        return [null, null];
     }
 
     /**

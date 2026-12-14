@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
     ChevronDown,
@@ -105,6 +105,9 @@ function ProductFormInner({
     const [showManualThumb, setShowManualThumb] = useState(false);
     const [showDrivePicker, setShowDrivePicker] = useState(false);
     const [fileInputKey, setFileInputKey] = useState(0);
+    const [manualThumbChosen, setManualThumbChosen] = useState(false);
+    const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | null>(null);
+    const thumbObjectUrlRef = useRef<string | null>(null);
 
     const { data, setData, transform, post, processing, errors } = useForm<{
         title: string;
@@ -128,6 +131,7 @@ function ProductFormInner({
         is_featured: boolean;
         version: string;
         thumbnail: File | null;
+        thumbnail_is_auto: boolean;
         preview_files: File[];
         download_files: File[];
         replace_existing_files: boolean;
@@ -157,6 +161,7 @@ function ProductFormInner({
         is_featured: product?.is_featured ?? false,
         version: product?.version ?? '1.0.0',
         thumbnail: null,
+        thumbnail_is_auto: false,
         preview_files: [],
         download_files: [],
         replace_existing_files: false,
@@ -190,6 +195,121 @@ function ProductFormInner({
         }));
     };
 
+    useEffect(() => {
+        return () => {
+            if (thumbObjectUrlRef.current) {
+                URL.revokeObjectURL(thumbObjectUrlRef.current);
+            }
+        };
+    }, []);
+
+    const setPreviewFromFile = (file: File | null) => {
+        if (thumbObjectUrlRef.current) {
+            URL.revokeObjectURL(thumbObjectUrlRef.current);
+            thumbObjectUrlRef.current = null;
+        }
+        if (file) {
+            const url = URL.createObjectURL(file);
+            thumbObjectUrlRef.current = url;
+            setThumbPreviewUrl(url);
+        } else {
+            setThumbPreviewUrl(null);
+        }
+    };
+
+    const tryAutoCaptureVideoThumbnail = (files: File[]) => {
+        if (manualThumbChosen || product?.thumbnail_url) {
+            return;
+        }
+        const videoFile = files.find((f) => {
+            const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+            return f.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext);
+        });
+        if (!videoFile || typeof document === 'undefined') {
+            return;
+        }
+
+        const videoUrl = URL.createObjectURL(videoFile);
+        const video = document.createElement('video');
+        video.preload = 'auto';
+        video.muted = true;
+        video.playsInline = true;
+        video.src = videoUrl;
+
+        let captured = false;
+        const cleanup = () => {
+            URL.revokeObjectURL(videoUrl);
+            video.removeAttribute('src');
+            video.load();
+        };
+
+        const captureFrame = () => {
+            if (captured || video.videoWidth === 0 || video.videoHeight === 0) {
+                cleanup();
+                return;
+            }
+            captured = true;
+            const maxW = 800;
+            const maxH = 600;
+            const ratio = Math.min(maxW / video.videoWidth, maxH / video.videoHeight, 1);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(video.videoWidth * ratio));
+            canvas.height = Math.max(1, Math.round(video.videoHeight * ratio));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                cleanup();
+                return;
+            }
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(
+                (blob) => {
+                    if (blob) {
+                        const thumbFile = new File([blob], 'auto-video-first-scene.jpg', {
+                            type: 'image/jpeg',
+                        });
+                        setData((prev) => ({
+                            ...prev,
+                            thumbnail: thumbFile,
+                            thumbnail_is_auto: true,
+                        }));
+                        setPreviewFromFile(thumbFile);
+                    }
+                    cleanup();
+                },
+                'image/jpeg',
+                0.86
+            );
+        };
+
+        video.onloadedmetadata = () => {
+            const targetTime =
+                Number.isFinite(video.duration) && video.duration > 0.3
+                    ? Math.min(0.2, video.duration * 0.1)
+                    : 0;
+            if (targetTime > 0) {
+                video.currentTime = targetTime;
+            } else {
+                captureFrame();
+            }
+        };
+        video.onseeked = captureFrame;
+        video.onloadeddata = () => {
+            if (!captured && video.currentTime === 0) {
+                captureFrame();
+            }
+        };
+        video.onerror = cleanup;
+    };
+
+    const youtubePreviewThumb = useMemo(() => {
+        const raw = (data.video_preview_url || '').trim();
+        if (!raw) return null;
+        const match = raw.match(
+            /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/))([a-zA-Z0-9_-]{11})/
+        );
+        return match ? `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg` : null;
+    }, [data.video_preview_url]);
+
     const handleDownloadFilesSelected = (files: File[]) => {
         const extensions = Array.from(
             new Set(
@@ -203,6 +323,7 @@ function ProductFormInner({
             download_files: files,
             file_format: prev.file_format || extensions.join(', '),
         }));
+        tryAutoCaptureVideoThumbnail(files);
     };
 
     const setMetaField = (key: string, value: string | number | boolean) => {
@@ -227,12 +348,15 @@ function ProductFormInner({
                 setData((prev) => ({
                     ...prev,
                     thumbnail: null,
+                    thumbnail_is_auto: false,
                     preview_files: [],
                     download_files: [],
                     replace_existing_files: false,
                     google_drive_file_input: '',
                     google_drive_file_name: '',
                 }));
+                setManualThumbChosen(false);
+                setPreviewFromFile(null);
                 setFileInputKey((k) => k + 1);
             },
         });
@@ -507,14 +631,16 @@ function ProductFormInner({
                         <div className="flex items-center justify-between">
                             <div>
                                 <h2 className="font-display font-bold text-base text-zinc-900">
-                                    Thumbnail & Preview
+                                    Thumbnail &amp; Preview <span className="text-xs font-normal text-zinc-400">(Optional)</span>
                                 </h2>
                                 <p className="text-xs text-zinc-500">
                                     {isAudioType
                                         ? 'Audio assets use a clean category icon automatically. Custom artwork is optional.'
-                                        : currentSchema?.auto_thumbnail
-                                          ? 'Automatically generated from your uploaded asset when supported.'
-                                          : 'Upload a preview thumbnail for this asset type.'}
+                                        : isVideoType
+                                          ? 'Optional — automatically captures the video’s first scene when no custom thumbnail is uploaded.'
+                                          : currentSchema?.auto_thumbnail
+                                            ? 'Automatically generated from your uploaded asset when supported.'
+                                            : 'Optional preview thumbnail for this asset type.'}
                                 </p>
                             </div>
                             <button
@@ -528,9 +654,14 @@ function ProductFormInner({
 
                         <div className="flex items-center gap-4">
                             <div className="w-28 h-20 rounded-xl bg-zinc-100 border border-zinc-200 overflow-hidden flex items-center justify-center shrink-0">
-                                {product?.thumbnail_url ? (
+                                {thumbPreviewUrl || product?.thumbnail_url || youtubePreviewThumb ? (
                                     <img
-                                        src={product.thumbnail_url}
+                                        src={
+                                            thumbPreviewUrl ||
+                                            product?.thumbnail_url ||
+                                            youtubePreviewThumb ||
+                                            ''
+                                        }
                                         alt={data.title || 'Preview'}
                                         className="w-full h-full object-cover"
                                     />
@@ -541,16 +672,20 @@ function ProductFormInner({
                                 )}
                             </div>
                             <div className="text-xs text-zinc-600 space-y-1">
-                                {product?.thumbnail_source && (
+                                {(data.thumbnail_is_auto || product?.thumbnail_source) && (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-[#28A745] font-medium">
                                         <Sparkles className="w-3 h-3" />
-                                        Source: {product.thumbnail_source.replace(/_/g, ' ')}
+                                        {data.thumbnail_is_auto
+                                            ? 'Auto-captured first video scene'
+                                            : `Source: ${product!.thumbnail_source!.replace(/_/g, ' ')}`}
                                     </span>
                                 )}
                                 <p>
-                                    {product?.thumbnail_url
+                                    {thumbPreviewUrl || product?.thumbnail_url || youtubePreviewThumb
                                         ? 'Thumbnail ready.'
-                                        : 'Will auto-generate on save when supported.'}
+                                        : isVideoType
+                                          ? 'First scene will be captured automatically from your video.'
+                                          : 'Will auto-generate on save when supported.'}
                                 </p>
                             </div>
                         </div>
@@ -561,9 +696,16 @@ function ProductFormInner({
                                     key={`thumb-${fileInputKey}`}
                                     type="file"
                                     accept="image/jpeg,image/png,image/webp"
-                                    onChange={(e) =>
-                                        setData('thumbnail', e.target.files?.[0] ?? null)
-                                    }
+                                    onChange={(e) => {
+                                        const picked = e.target.files?.[0] ?? null;
+                                        setManualThumbChosen(Boolean(picked));
+                                        setData((prev) => ({
+                                            ...prev,
+                                            thumbnail: picked,
+                                            thumbnail_is_auto: false,
+                                        }));
+                                        setPreviewFromFile(picked);
+                                    }}
                                     className="block w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-700 hover:file:bg-zinc-200"
                                 />
                             </div>
@@ -755,12 +897,11 @@ function ProductFormInner({
                                         type="file"
                                         multiple
                                         accept="image/*,audio/*,video/*"
-                                        onChange={(e) =>
-                                            setData(
-                                                'preview_files',
-                                                Array.from(e.target.files ?? [])
-                                            )
-                                        }
+                                        onChange={(e) => {
+                                            const files = Array.from(e.target.files ?? []);
+                                            setData('preview_files', files);
+                                            tryAutoCaptureVideoThumbnail(files);
+                                        }}
                                         className="block w-full text-xs text-zinc-600"
                                     />
                                 </div>

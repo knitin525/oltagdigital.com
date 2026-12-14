@@ -424,7 +424,7 @@ class StorefrontController extends Controller
                 'license_terms' => $product->license_terms,
                 'thumbnail_url' => $this->publicUrl($product->thumbnail_path),
                 'preview_type' => $product->preview_type,
-                'video_preview' => VideoPreviewService::toFrontendPayload($product->video_preview_url),
+                'video_preview' => $this->resolveVideoPreview($product),
                 'live_preview_url' => $product->live_preview_url ?: ($product->metadata['live_preview_url'] ?? null),
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
                     'type' => $item['type'] ?? 'image',
@@ -700,7 +700,7 @@ class StorefrontController extends Controller
             'is_featured' => $p->is_featured,
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
-            'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
+            'video_preview' => $this->resolveVideoPreview($p),
             'live_preview_url' => $p->live_preview_url ?: ($p->metadata['live_preview_url'] ?? null),
             'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
             'tags' => array_slice($p->tags ?? [], 0, 3),
@@ -779,6 +779,30 @@ class StorefrontController extends Controller
                 'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             ]),
         ];
+    }
+
+    /**
+     * @return array{provider: 'youtube'|'mp4', video_id?: string, embed_url?: string, src?: string}|null
+     */
+    private function resolveVideoPreview(Product $p): ?array
+    {
+        $external = VideoPreviewService::toFrontendPayload($p->video_preview_url);
+        if ($external !== null) {
+            return $external;
+        }
+
+        $uploadedVideo = collect($p->preview_media ?? [])->firstWhere('type', 'video');
+        if ($uploadedVideo && ! empty($uploadedVideo['path'])) {
+            $url = $this->publicUrl($uploadedVideo['path']);
+            if ($url) {
+                return [
+                    'provider' => 'mp4',
+                    'src' => $url,
+                ];
+            }
+        }
+
+        return null;
     }
 
     private function publicUrl(?string $path): ?string

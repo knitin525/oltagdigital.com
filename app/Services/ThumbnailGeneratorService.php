@@ -3,15 +3,18 @@
 namespace App\Services;
 
 use App\Models\Product;
-use App\Models\ProductFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use ZipArchive;
 
 class ThumbnailGeneratorService
 {
-    public function processProduct(Product $product, bool $forceThumbnail = false): array
-    {
+    public function processProduct(
+        Product $product,
+        bool $forceThumbnail = false,
+        ?string $uploadedVideoLocalPath = null,
+        ?string $uploadedVideoExtension = null
+    ): array {
         $product->loadMissing('activeFiles');
         $primaryFile = $product->activeFiles->first();
         $metadata = $product->metadata ?? [];
@@ -109,6 +112,36 @@ class ThumbnailGeneratorService
                         }
                     }
                     break;
+            }
+        }
+
+        // Fallback: if video was uploaded directly (e.g. to Google Drive) or in preview_media, extract first-scene frame
+        if (in_array($product->asset_type, ['video_footage', 'video_template', 'motion_graphics'], true)) {
+            $candidateVideoPath = null;
+            if ($uploadedVideoLocalPath && is_file($uploadedVideoLocalPath)) {
+                $ext = strtolower((string) $uploadedVideoExtension);
+                if (in_array($ext, ['mp4', 'mov', 'webm', 'mkv'], true)) {
+                    $candidateVideoPath = $uploadedVideoLocalPath;
+                }
+            }
+
+            if ($candidateVideoPath === null) {
+                foreach ($product->preview_media ?? [] as $item) {
+                    if (($item['type'] ?? '') === 'video' && ! empty($item['path']) && Storage::disk('public')->exists($item['path'])) {
+                        $candidateVideoPath = Storage::disk('public')->path($item['path']);
+                        break;
+                    }
+                }
+            }
+
+            if ($candidateVideoPath !== null && ($shouldGenerateThumb && empty($updates['thumbnail_path']) || empty($metadata['duration']))) {
+                $videoInfo = $this->probeAndExtractVideoFrame($candidateVideoPath, $product->id, $shouldGenerateThumb && empty($updates['thumbnail_path']));
+                $metadata = array_merge($videoInfo['metadata'], $metadata);
+                if ($shouldGenerateThumb && empty($updates['thumbnail_path']) && $videoInfo['thumbnail_path']) {
+                    $updates['thumbnail_path'] = $videoInfo['thumbnail_path'];
+                    $updates['thumbnail_source'] = 'auto_video_frame';
+                    $updates['thumbnail_generated_at'] = now();
+                }
             }
         }
 
@@ -240,8 +273,13 @@ class ThumbnailGeneratorService
             $filename = 'previews/thumbnails/auto_'.$productId.'_'.Str::random(8).'.jpg';
             $absTarget = Storage::disk('public')->path($filename);
             @mkdir(dirname($absTarget), 0775, true);
-            $ffCmd = 'ffmpeg -y -ss 00:00:01 -i '.escapeshellarg($localPath).' -vframes 1 -q:v 3 '.escapeshellarg($absTarget).' 2>&1';
+            // Capture the first scene (0.2s in, falling back to 0.0s for very short clips)
+            $ffCmd = 'ffmpeg -y -ss 00:00:00.200 -i '.escapeshellarg($localPath).' -vframes 1 -q:v 3 '.escapeshellarg($absTarget).' 2>&1';
             @shell_exec($ffCmd);
+            if (! is_file($absTarget) || filesize($absTarget) === 0) {
+                $ffFallbackCmd = 'ffmpeg -y -ss 00:00:00 -i '.escapeshellarg($localPath).' -vframes 1 -q:v 3 '.escapeshellarg($absTarget).' 2>&1';
+                @shell_exec($ffFallbackCmd);
+            }
             if (is_file($absTarget) && filesize($absTarget) > 0) {
                 $thumbnailPath = $filename;
             }
@@ -282,7 +320,7 @@ class ThumbnailGeneratorService
             return ['metadata' => $metadata, 'thumbnail_path' => $thumbnailPath];
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($localPath) === true) {
             $slideCount = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {

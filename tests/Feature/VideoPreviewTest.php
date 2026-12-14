@@ -7,6 +7,8 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\VideoPreviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class VideoPreviewTest extends TestCase
@@ -121,5 +123,54 @@ class VideoPreviewTest extends TestCase
         ])->assertRedirect();
 
         $this->assertNull($product->fresh()->video_preview_url);
+    }
+
+    public function test_video_product_allows_optional_thumbnail_and_resolves_auto_video_preview(): void
+    {
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'Video Footage', 'slug' => 'video-footage']);
+
+        // 1. Auto-captured first-scene thumbnail flag is stored as auto_video_frame
+        $autoThumb = UploadedFile::fake()->image('auto-video-first-scene.png', 800, 450);
+        $previewVideo = UploadedFile::fake()->create('clip.mp4', 200, 'video/mp4');
+
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => 'First Scene Auto Video',
+            'asset_type' => 'video_footage',
+            'category_id' => $category->id,
+            'access_type' => 'subscription',
+            'status' => 'published',
+            'thumbnail' => $autoThumb,
+            'thumbnail_is_auto' => true,
+            'preview_files' => [$previewVideo],
+        ])->assertRedirect();
+
+        $product = Product::query()->where('slug', 'first-scene-auto-video')->firstOrFail();
+        $this->assertSame('auto_video_frame', $product->thumbnail_source);
+        $this->assertNotNull($product->thumbnail_path);
+
+        // Uploaded preview_media video is resolved as mp4 video_preview on storefront cards & detail
+        $this->get('/explore')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('products.data.0.video_preview.provider', 'mp4')
+                ->where('products.data.0.video_preview.src', fn ($src) => is_string($src) && str_contains($src, '/storage/previews/media/'))
+            );
+
+        // 2. Video product with YouTube URL and no thumbnail auto-generates YouTube thumbnail
+        $this->actingAs($admin)->post('/admin/products', [
+            'title' => 'YouTube Auto Thumb Video',
+            'asset_type' => 'video_template',
+            'category_id' => $category->id,
+            'access_type' => 'free',
+            'video_preview_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'status' => 'published',
+        ])->assertRedirect();
+
+        $ytProduct = Product::query()->where('slug', 'youtube-auto-thumb-video')->firstOrFail();
+        $this->assertSame('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $ytProduct->thumbnail_path);
+        $this->assertSame('auto_video_frame', $ytProduct->thumbnail_source);
     }
 }
