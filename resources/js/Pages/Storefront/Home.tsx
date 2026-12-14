@@ -24,9 +24,8 @@ import {
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
 import AudioTrackList from '@/Components/AudioTrackList';
+import SubscriptionPlansShowcase, { type ShowcasePlanItem } from '@/Components/SubscriptionPlansShowcase';
 import { getAssetIcon } from '@/lib/assetIcons';
-import { useCurrency } from '@/lib/currency';
-import { formatInr } from '@/lib/format';
 import type { BundleCardData, Category, ProductCardData } from '@/types';
 
 interface AssetTypeShowcaseItem {
@@ -38,19 +37,6 @@ interface AssetTypeShowcaseItem {
     href: string;
 }
 
-interface PlanCard {
-    id: number;
-    name: string;
-    slug: string;
-    description: string | null;
-    billing_price_paise: number;
-    billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
-    download_limit: number;
-    quota_reset_interval: string;
-    features: string[];
-    is_featured: boolean;
-}
-
 interface Props {
     categories: Category[];
     assetTypes?: AssetTypeShowcaseItem[];
@@ -58,7 +44,7 @@ interface Props {
     newArrivals: ProductCardData[];
     audioTracks?: ProductCardData[];
     featuredBundles: BundleCardData[];
-    plans?: PlanCard[];
+    plans?: ShowcasePlanItem[];
     collections: {
         id: number;
         title: string;
@@ -101,7 +87,6 @@ export default function Home({
     plans = [],
     collections,
 }: Props) {
-    const { formatPrice } = useCurrency();
     const [heroSearch, setHeroSearch] = useState('');
     const [newsletterEmail, setNewsletterEmail] = useState('');
     const [newsletterSaved, setNewsletterSaved] = useState(false);
@@ -573,145 +558,19 @@ export default function Home({
             {/* 6. Subscription Plans Section */}
             <section className="bg-[#FAF6F0] border-y border-zinc-200/70 py-16 my-6">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="text-center max-w-2xl mx-auto mb-12">
+                    <div className="text-center max-w-2xl mx-auto mb-8">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100/80 text-[#28A745] text-xs font-extrabold uppercase tracking-wider mb-3">
+                            <Sparkles className="w-3.5 h-3.5" /> Limited-Time 45% Off Launch Offer
+                        </span>
                         <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-zinc-900 leading-tight">
-                            Choose your creative membership plan
+                            Unlock Full Creative Access
                         </h2>
                         <p className="text-base text-zinc-600 mt-2.5">
-                            Transparent INR subscription plans with instant downloads — plus free
-                            assets available to everyone.
+                            1 Month (30 Calendar Days) full subscription — switch instantly between INR &amp; USD pricing.
                         </p>
                     </div>
 
-                    {plans.length > 0 ? (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch">
-                            {plans.map((plan) => (
-                                <div
-                                    key={plan.id}
-                                    className={`relative rounded-2xl bg-white p-6 flex flex-col justify-between ${
-                                        plan.is_featured
-                                            ? 'border-2 border-[#28A745] shadow-lg shadow-emerald-900/5'
-                                            : 'border border-zinc-200'
-                                    }`}
-                                >
-                                    {plan.is_featured && (
-                                        <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#28A745] text-white text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
-                                            Most Popular
-                                        </span>
-                                    )}
-                                    <div>
-                                        <h3 className="font-display font-bold text-xl text-zinc-900">
-                                            {plan.name}
-                                        </h3>
-                                        {plan.description && (
-                                            <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                                {plan.description}
-                                            </p>
-                                        )}
-
-                                        <div className="mt-5">
-                                            <div className="font-display font-extrabold text-3xl text-zinc-900">
-                                                {formatInr(plan.billing_price_paise)}{' '}
-                                                <span className="text-xs font-normal text-zinc-500">
-                                                    / {plan.billing_interval}
-                                                </span>
-                                            </div>
-                                            <div className="text-xs font-semibold text-[#28A745] mt-1">
-                                                {plan.download_limit === 0
-                                                    ? 'Unlimited downloads'
-                                                    : `${plan.download_limit} downloads / ${plan.quota_reset_interval}`}
-                                            </div>
-                                        </div>
-
-                                        <Link
-                                            href="/pricing"
-                                            className={`mt-5 block w-full py-2.5 rounded-lg text-center text-sm font-semibold text-white transition-colors ${
-                                                plan.is_featured
-                                                    ? 'bg-[#28A745] hover:bg-[#218838]'
-                                                    : 'bg-zinc-900 hover:bg-zinc-800'
-                                            }`}
-                                        >
-                                            {plan.billing_price_paise === 0
-                                                ? 'Start Free Plan'
-                                                : `Choose ${plan.name}`}
-                                        </Link>
-
-                                        <ul className="mt-6 space-y-2.5 text-xs text-zinc-700">
-                                            {(plan.features || []).map((feat, fIdx) => (
-                                                <li key={fIdx} className="flex items-start gap-2">
-                                                    <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                                    <span>{feat}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch">
-                            <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
-                                <div>
-                                    <h3 className="font-display font-bold text-xl text-zinc-900">Free Assets</h3>
-                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                        Download free starter templates, badges, and audio samples anytime.
-                                    </p>
-                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
-                                        {formatPrice(0)} <span className="text-xs font-normal text-zinc-500">/ forever</span>
-                                    </div>
-                                    <Link
-                                        href="/explore?access=free"
-                                        className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
-                                    >
-                                        Browse Free Assets
-                                    </Link>
-                                </div>
-                            </div>
-
-                            <div className="relative rounded-2xl bg-white border-2 border-[#28A745] p-6 flex flex-col justify-between shadow-lg shadow-emerald-900/5">
-                                <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#28A745] text-white text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
-                                    All-Access Membership
-                                </span>
-                                <div>
-                                    <h3 className="font-display font-bold text-xl text-zinc-900">
-                                        Creator Subscriptions
-                                    </h3>
-                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                        Unlock the full library of video, template, audio, font &amp; 3D assets.
-                                    </p>
-                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
-                                        Plans in INR
-                                    </div>
-                                    <Link
-                                        href="/pricing"
-                                        className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
-                                    >
-                                        View Pricing Plans
-                                    </Link>
-                                </div>
-                            </div>
-
-                            <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
-                                <div>
-                                    <h3 className="font-display font-bold text-xl text-zinc-900">
-                                        Agency &amp; Teams
-                                    </h3>
-                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                        For studios, agencies, and teams needing extended commercial rights.
-                                    </p>
-                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
-                                        Let’s Talk
-                                    </div>
-                                    <Link
-                                        href="/support"
-                                        className="mt-5 block w-full py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-center text-sm font-semibold text-white transition-colors"
-                                    >
-                                        Contact Support
-                                    </Link>
-                                </div>
-                            </div>
-                        </div>
-                    )}
+                    <SubscriptionPlansShowcase plans={plans} mode="home" />
                 </div>
             </section>
 

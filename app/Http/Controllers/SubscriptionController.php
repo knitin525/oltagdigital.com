@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,18 +22,7 @@ class SubscriptionController extends Controller
         $plans = SubscriptionPlan::query()
             ->active()
             ->get()
-            ->map(fn (SubscriptionPlan $p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'slug' => $p->slug,
-                'description' => $p->description,
-                'billing_price_paise' => $p->billing_price_paise,
-                'billing_interval' => $p->billing_interval,
-                'download_limit' => $p->download_limit,
-                'quota_reset_interval' => $p->quota_reset_interval,
-                'features' => $p->features ?? [],
-                'is_featured' => $p->is_featured,
-            ]);
+            ->map(fn (SubscriptionPlan $p) => $p->toShowcasePayload());
 
         return Inertia::render('Storefront/Pricing', [
             'plans' => $plans,
@@ -46,10 +36,40 @@ class SubscriptionController extends Controller
         SubscriptionService $subscriptions
     ): JsonResponse {
         $validated = $request->validate([
-            'plan_id' => ['required', 'integer', 'exists:subscription_plans,id'],
+            'plan_id' => ['required', 'integer'],
         ]);
 
-        $plan = SubscriptionPlan::query()->where('status', 'active')->findOrFail($validated['plan_id']);
+        $planId = (int) $validated['plan_id'];
+        if ($planId === 0 && SubscriptionPlan::query()->count() === 0) {
+            $attrs = [
+                'name' => 'Full Subscription',
+                'slug' => 'full-subscription-monthly',
+                'description' => 'Complete all-access creative library pass for 30 exact calendar days.',
+                'billing_price_paise' => 54900,
+                'billing_interval' => 'monthly',
+                'download_limit' => 0,
+                'quota_reset_interval' => 'monthly',
+                'features' => [
+                    'Full 30 calendar days unlimited access',
+                    'All Video Templates, Footage, WAV Audio & SFX',
+                    'Vectors, Design Kits, Fonts, UI Kits & 3D Assets',
+                    'Commercial client licence & instant PDF invoices',
+                ],
+                'status' => 'active',
+                'is_featured' => true,
+                'sort_order' => 1,
+            ];
+            if (Schema::hasColumn('subscription_plans', 'original_price_paise')) {
+                $attrs['original_price_paise'] = 99900;
+            }
+            if (Schema::hasColumn('subscription_plans', 'duration_days')) {
+                $attrs['duration_days'] = 30;
+            }
+            $plan = SubscriptionPlan::create($attrs);
+        } else {
+            $plan = SubscriptionPlan::query()->where('status', 'active')->findOrFail($planId);
+        }
+
         $user = $request->user();
 
         if ($plan->isFreePlan()) {

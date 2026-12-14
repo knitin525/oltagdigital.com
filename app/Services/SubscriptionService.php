@@ -133,11 +133,12 @@ class SubscriptionService
         }
 
         $periodStart = $subscription->current_period_end->copy();
-        $periodEnd = $this->calculatePeriodEnd($periodStart, $plan->quota_reset_interval);
+        $days = $plan->resolvedDurationDays();
+        $periodEnd = $this->calculatePeriodEnd($periodStart, $plan->quota_reset_interval, $days);
 
         while ($periodEnd !== null && $periodEnd->lte($now)) {
             $periodStart = $periodEnd->copy();
-            $periodEnd = $this->calculatePeriodEnd($periodStart, $plan->quota_reset_interval);
+            $periodEnd = $this->calculatePeriodEnd($periodStart, $plan->quota_reset_interval, $days);
         }
 
         $subscription->forceFill([
@@ -146,22 +147,22 @@ class SubscriptionService
         ])->save();
     }
 
-    public function calculatePeriodEnd(Carbon $start, string $interval): ?Carbon
+    public function calculatePeriodEnd(Carbon $start, string $interval, ?int $durationDays = null): ?Carbon
     {
         return match ($interval) {
-            'monthly' => $start->copy()->addMonth(),
-            'yearly' => $start->copy()->addYear(),
+            'monthly' => $start->copy()->addDays($durationDays && $durationDays > 0 ? $durationDays : 30),
+            'yearly' => $start->copy()->addDays($durationDays && $durationDays > 0 ? $durationDays : 365),
             default => null,
         };
     }
 
-    public function calculatePlanEndsAt(Carbon $start, string $billingInterval): ?Carbon
+    public function calculatePlanEndsAt(Carbon $start, string $billingInterval, ?int $durationDays = null): ?Carbon
     {
         return match ($billingInterval) {
-            'monthly' => $start->copy()->addMonth(),
-            'yearly' => $start->copy()->addYear(),
+            'monthly' => $start->copy()->addDays($durationDays && $durationDays > 0 ? $durationDays : 30),
+            'yearly' => $start->copy()->addDays($durationDays && $durationDays > 0 ? $durationDays : 365),
             'lifetime', 'free' => null,
-            default => $start->copy()->addMonth(),
+            default => $start->copy()->addDays($durationDays && $durationDays > 0 ? $durationDays : 30),
         };
     }
 
@@ -328,8 +329,9 @@ class SubscriptionService
                 ]);
 
             $now = now();
-            $endsAt = $this->calculatePlanEndsAt($now, $plan->billing_interval);
-            $periodEnd = $this->calculatePeriodEnd($now, $plan->quota_reset_interval);
+            $days = $plan->resolvedDurationDays();
+            $endsAt = $this->calculatePlanEndsAt($now, $plan->billing_interval, $days);
+            $periodEnd = $this->calculatePeriodEnd($now, $plan->quota_reset_interval, $days);
 
             $subscription = Subscription::create([
                 'user_id' => $user->id,

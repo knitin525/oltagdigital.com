@@ -326,13 +326,20 @@ class DemoCatalogSeeder extends Seeder
         ]);
 
         SubscriptionPlan::updateOrCreate(['slug' => 'creator-monthly'], [
-            'name' => 'Creator Monthly',
-            'description' => 'Best for freelance designers, video editors, and creators.',
-            'billing_price_paise' => 49900,
+            'name' => 'Full Subscription (1 Month)',
+            'description' => 'Full creative library pass — valid for 30 calendar days from activation.',
+            'billing_price_paise' => 54900,
+            'original_price_paise' => 99900,
             'billing_interval' => 'monthly',
-            'download_limit' => 50,
+            'duration_days' => 30,
+            'download_limit' => 0,
             'quota_reset_interval' => 'monthly',
-            'features' => ['All premium templates, video & audio', '50 downloads per month', 'Commercial client licence', 'Instant Razorpay activation'],
+            'features' => [
+                'Full 30 calendar days all-access pass',
+                'Unlimited downloads across videos, audio, templates & fonts',
+                'Commercial client licence on all packs',
+                'Instant Razorpay UPI, card & netbanking checkout',
+            ],
             'status' => 'active',
             'is_featured' => true,
             'sort_order' => 2,

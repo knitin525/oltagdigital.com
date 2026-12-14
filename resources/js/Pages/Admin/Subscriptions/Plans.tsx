@@ -11,7 +11,11 @@ interface PlanItem {
     description: string;
     billing_price_paise: number;
     billing_price_inr: string;
+    original_price_paise?: number | null;
+    original_price_inr?: string;
+    discount_percent?: number;
     billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
+    duration_days?: number | null;
     download_limit: number;
     quota_reset_interval: 'monthly' | 'yearly' | 'never';
     features: string[];
@@ -34,9 +38,11 @@ export default function SubscriptionPlans({ plans }: Props) {
         name: '',
         slug: '',
         description: '',
-        billing_price_inr: '499',
+        billing_price_inr: '549',
+        original_price_inr: '999',
         billing_interval: 'monthly' as PlanItem['billing_interval'],
-        download_limit: 50,
+        duration_days: '30',
+        download_limit: 0,
         quota_reset_interval: 'monthly' as PlanItem['quota_reset_interval'],
         features: '',
         status: 'active' as 'active' | 'inactive',
@@ -57,7 +63,9 @@ export default function SubscriptionPlans({ plans }: Props) {
             slug: plan.slug,
             description: plan.description || '',
             billing_price_inr: plan.billing_price_inr,
+            original_price_inr: plan.original_price_inr || '',
             billing_interval: plan.billing_interval,
+            duration_days: plan.duration_days ? String(plan.duration_days) : '',
             download_limit: plan.download_limit,
             quota_reset_interval: plan.quota_reset_interval,
             features: (plan.features || []).join('\n'),
@@ -131,7 +139,7 @@ export default function SubscriptionPlans({ plans }: Props) {
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                                    Billing Price (INR) *
+                                    Offer Price (INR) *
                                 </label>
                                 <input
                                     type="number"
@@ -140,6 +148,34 @@ export default function SubscriptionPlans({ plans }: Props) {
                                     required
                                     value={data.billing_price_inr}
                                     onChange={(e) => setData('billing_price_inr', e.target.value)}
+                                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                                    Regular MRP Price (INR, optional)
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={data.original_price_inr}
+                                    onChange={(e) => setData('original_price_inr', e.target.value)}
+                                    placeholder="e.g. 999"
+                                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                                    Duration (Calendar Days)
+                                </label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="3650"
+                                    value={data.duration_days}
+                                    onChange={(e) => setData('duration_days', e.target.value)}
+                                    placeholder="30"
                                     className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
                                 />
                             </div>
@@ -287,12 +323,23 @@ export default function SubscriptionPlans({ plans }: Props) {
                                     </span>
                                 </div>
 
-                                <div className="flex items-baseline gap-1.5 mb-2">
+                                <div className="flex items-baseline gap-2 mb-2">
                                     <span className="font-display font-extrabold text-3xl text-zinc-900">
                                         {formatInr(plan.billing_price_paise)}
                                     </span>
+                                    {plan.original_price_paise &&
+                                        plan.original_price_paise > plan.billing_price_paise && (
+                                            <>
+                                                <span className="text-sm text-zinc-400 line-through">
+                                                    {formatInr(plan.original_price_paise)}
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                                    {plan.discount_percent}% OFF
+                                                </span>
+                                            </>
+                                        )}
                                     <span className="text-xs text-zinc-500">
-                                        / {plan.billing_interval}
+                                        / {plan.duration_days ? `${plan.duration_days} days` : plan.billing_interval}
                                     </span>
                                 </div>
 

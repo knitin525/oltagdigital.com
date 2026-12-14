@@ -13,7 +13,9 @@ class SubscriptionPlan extends Model
         'slug',
         'description',
         'billing_price_paise',
+        'original_price_paise',
         'billing_interval',
+        'duration_days',
         'download_limit',
         'quota_reset_interval',
         'features',
@@ -26,6 +28,8 @@ class SubscriptionPlan extends Model
     {
         return [
             'billing_price_paise' => 'integer',
+            'original_price_paise' => 'integer',
+            'duration_days' => 'integer',
             'download_limit' => 'integer',
             'features' => 'array',
             'is_featured' => 'boolean',
@@ -51,5 +55,59 @@ class SubscriptionPlan extends Model
     public function isFreePlan(): bool
     {
         return $this->billing_interval === 'free' || $this->billing_price_paise === 0;
+    }
+
+    public function savingsPaise(): int
+    {
+        $original = (int) ($this->original_price_paise ?? 0);
+        if ($original <= $this->billing_price_paise) {
+            return 0;
+        }
+
+        return $original - $this->billing_price_paise;
+    }
+
+    public function discountPercent(): int
+    {
+        $original = (int) ($this->original_price_paise ?? 0);
+        if ($original <= $this->billing_price_paise || $original <= 0) {
+            return 0;
+        }
+
+        return (int) round((($original - $this->billing_price_paise) / $original) * 100);
+    }
+
+    public function resolvedDurationDays(): ?int
+    {
+        $explicit = $this->duration_days ?? null;
+        if (is_int($explicit) && $explicit > 0) {
+            return $explicit;
+        }
+
+        return match ($this->billing_interval) {
+            'monthly' => 30,
+            'yearly' => 365,
+            default => null,
+        };
+    }
+
+    public function toShowcasePayload(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'slug' => $this->slug,
+            'description' => $this->description,
+            'billing_price_paise' => $this->billing_price_paise,
+            'original_price_paise' => $this->original_price_paise,
+            'discount_percent' => $this->discountPercent(),
+            'savings_paise' => $this->savingsPaise(),
+            'billing_interval' => $this->billing_interval,
+            'duration_days' => $this->resolvedDurationDays(),
+            'download_limit' => $this->download_limit,
+            'quota_reset_interval' => $this->quota_reset_interval,
+            'features' => $this->features ?? [],
+            'is_featured' => $this->is_featured,
+        ];
     }
 }

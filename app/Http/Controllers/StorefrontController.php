@@ -143,18 +143,7 @@ class StorefrontController extends Controller
             ->active()
             ->take(3)
             ->get()
-            ->map(fn (SubscriptionPlan $p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'slug' => $p->slug,
-                'description' => $p->description,
-                'billing_price_paise' => $p->billing_price_paise,
-                'billing_interval' => $p->billing_interval,
-                'download_limit' => $p->download_limit,
-                'quota_reset_interval' => $p->quota_reset_interval,
-                'features' => $p->features ?? [],
-                'is_featured' => $p->is_featured,
-            ]);
+            ->map(fn (SubscriptionPlan $p) => $p->toShowcasePayload());
 
         return Inertia::render('Storefront/Home', [
             'categories' => $categories,

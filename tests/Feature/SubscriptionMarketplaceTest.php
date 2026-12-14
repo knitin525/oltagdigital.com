@@ -319,4 +319,59 @@ class SubscriptionMarketplaceTest extends TestCase
                 ->has('topProducts.0.file_size_formatted')
             );
     }
+
+    public function test_subscription_plan_enforces_30_calendar_days_calculates_45_percent_offer_and_provisions_fallback_checkout(): void
+    {
+        // Admin creates ₹999 regular / ₹549 offer monthly plan with 30 calendar days
+        $this->actingAs($this->admin)->post('/admin/subscription-plans', [
+            'name' => 'Full Subscription',
+            'billing_price_inr' => '549',
+            'original_price_inr' => '999',
+            'billing_interval' => 'monthly',
+            'duration_days' => 30,
+            'download_limit' => 0,
+            'quota_reset_interval' => 'monthly',
+            'is_featured' => true,
+            'status' => 'active',
+        ])->assertRedirect();
+
+        $plan = SubscriptionPlan::query()->where('slug', 'full-subscription')->firstOrFail();
+        $this->assertEquals(54900, $plan->billing_price_paise);
+        $this->assertEquals(99900, $plan->original_price_paise);
+        $this->assertEquals(45, $plan->discountPercent());
+        $this->assertEquals(45000, $plan->savingsPaise());
+        $this->assertEquals(30, $plan->resolvedDurationDays());
+
+        $this->get('/pricing')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('plans.0.billing_price_paise', 54900)
+                ->where('plans.0.original_price_paise', 99900)
+                ->where('plans.0.discount_percent', 45)
+                ->where('plans.0.duration_days', 30)
+            );
+
+        // Activating uses exact 30 calendar days regardless of calendar month length
+        $sub = app(SubscriptionService::class)->activatePlanForUser($this->customer, $plan);
+        $this->assertEquals(
+            30,
+            (int) $sub->starts_at->copy()->startOfDay()->diffInDays($sub->ends_at->copy()->startOfDay())
+        );
+
+        // Fallback checkout when no plans exist in DB provisions ₹549 / ₹999 (45% off, 30 days) on checkout
+        Subscription::query()->delete();
+        SubscriptionPlan::query()->delete();
+
+        $res = $this->actingAs($this->customer)->postJson('/subscriptions/create-order', [
+            'plan_id' => 0,
+        ]);
+        $res->assertOk()->assertJson([
+            'amount_paise' => 54900,
+        ]);
+
+        $fallbackPlan = SubscriptionPlan::query()->where('slug', 'full-subscription-monthly')->firstOrFail();
+        $this->assertEquals(99900, $fallbackPlan->original_price_paise);
+        $this->assertEquals(54900, $fallbackPlan->billing_price_paise);
+        $this->assertEquals(30, $fallbackPlan->resolvedDurationDays());
+    }
 }

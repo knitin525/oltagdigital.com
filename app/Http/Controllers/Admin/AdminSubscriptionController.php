@@ -11,6 +11,7 @@ use App\Models\SubscriptionPlan;
 use App\Services\FileSizeFormatter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -35,7 +36,11 @@ class AdminSubscriptionController extends Controller
                 'description' => $p->description ?? '',
                 'billing_price_paise' => $p->billing_price_paise,
                 'billing_price_inr' => number_format($p->billing_price_paise / 100, 2, '.', ''),
+                'original_price_paise' => $p->original_price_paise,
+                'original_price_inr' => $p->original_price_paise ? number_format($p->original_price_paise / 100, 2, '.', '') : '',
+                'discount_percent' => $p->discountPercent(),
                 'billing_interval' => $p->billing_interval,
+                'duration_days' => $p->resolvedDurationDays(),
                 'download_limit' => $p->download_limit,
                 'quota_reset_interval' => $p->quota_reset_interval,
                 'features' => $p->features ?? [],
@@ -54,22 +59,11 @@ class AdminSubscriptionController extends Controller
     public function storePlan(Request $request): RedirectResponse
     {
         $validated = $this->validatePlan($request);
-        $slug = $this->uniquePlanSlug($validated['slug'] ?: $validated['name']);
-        $pricePaise = (int) round(((float) $validated['billing_price_inr']) * 100);
+        $slug = $this->uniquePlanSlug(($validated['slug'] ?? '') ?: $validated['name']);
+        $payload = $this->buildPlanAttributes($validated, $slug);
+        $payload['status'] = $validated['status'] ?? 'active';
 
-        SubscriptionPlan::create([
-            'name' => $validated['name'],
-            'slug' => $slug,
-            'description' => $validated['description'] ?? null,
-            'billing_price_paise' => $pricePaise,
-            'billing_interval' => $validated['billing_interval'],
-            'download_limit' => (int) $validated['download_limit'],
-            'quota_reset_interval' => $validated['quota_reset_interval'],
-            'features' => $this->parseFeatures($validated['features'] ?? ''),
-            'status' => $validated['status'] ?? 'active',
-            'is_featured' => (bool) ($validated['is_featured'] ?? false),
-            'sort_order' => (int) ($validated['sort_order'] ?? 0),
-        ]);
+        SubscriptionPlan::create($payload);
 
         return back()->with('success', "Subscription plan \"{$validated['name']}\" created.");
     }
@@ -77,22 +71,11 @@ class AdminSubscriptionController extends Controller
     public function updatePlan(Request $request, SubscriptionPlan $plan): RedirectResponse
     {
         $validated = $this->validatePlan($request, $plan->id);
-        $slug = $this->uniquePlanSlug($validated['slug'] ?: $validated['name'], $plan->id);
-        $pricePaise = (int) round(((float) $validated['billing_price_inr']) * 100);
+        $slug = $this->uniquePlanSlug(($validated['slug'] ?? '') ?: $validated['name'], $plan->id);
+        $payload = $this->buildPlanAttributes($validated, $slug);
+        $payload['status'] = $validated['status'] ?? $plan->status;
 
-        $plan->update([
-            'name' => $validated['name'],
-            'slug' => $slug,
-            'description' => $validated['description'] ?? null,
-            'billing_price_paise' => $pricePaise,
-            'billing_interval' => $validated['billing_interval'],
-            'download_limit' => (int) $validated['download_limit'],
-            'quota_reset_interval' => $validated['quota_reset_interval'],
-            'features' => $this->parseFeatures($validated['features'] ?? ''),
-            'status' => $validated['status'] ?? $plan->status,
-            'is_featured' => (bool) ($validated['is_featured'] ?? false),
-            'sort_order' => (int) ($validated['sort_order'] ?? 0),
-        ]);
+        $plan->update($payload);
 
         return back()->with('success', "Subscription plan \"{$plan->name}\" updated.");
     }
@@ -244,7 +227,9 @@ class AdminSubscriptionController extends Controller
             'slug' => ['nullable', 'string', 'max:120', Rule::unique('subscription_plans', 'slug')->ignore($ignoreId)],
             'description' => ['nullable', 'string', 'max:1000'],
             'billing_price_inr' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'original_price_inr' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'billing_interval' => ['required', 'in:monthly,yearly,lifetime,free'],
+            'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'download_limit' => ['required', 'integer', 'min:0', 'max:1000000'],
             'quota_reset_interval' => ['required', 'in:monthly,yearly,never'],
             'features' => ['nullable'],
@@ -252,6 +237,47 @@ class AdminSubscriptionController extends Controller
             'is_featured' => ['boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
         ]);
+    }
+
+    private function buildPlanAttributes(array $validated, string $slug): array
+    {
+        $pricePaise = (int) round(((float) $validated['billing_price_inr']) * 100);
+        $originalRaw = $validated['original_price_inr'] ?? null;
+        $originalPaise = ($originalRaw !== null && $originalRaw !== '' && (float) $originalRaw > 0)
+            ? (int) round(((float) $originalRaw) * 100)
+            : null;
+        if ($originalPaise !== null && $originalPaise <= $pricePaise) {
+            $originalPaise = null;
+        }
+
+        $attributes = [
+            'name' => $validated['name'],
+            'slug' => $slug,
+            'description' => $validated['description'] ?? null,
+            'billing_price_paise' => $pricePaise,
+            'billing_interval' => $validated['billing_interval'],
+            'download_limit' => (int) $validated['download_limit'],
+            'quota_reset_interval' => $validated['quota_reset_interval'],
+            'features' => $this->parseFeatures($validated['features'] ?? ''),
+            'is_featured' => (bool) ($validated['is_featured'] ?? false),
+            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+        ];
+
+        if (Schema::hasColumn('subscription_plans', 'original_price_paise')) {
+            $attributes['original_price_paise'] = $originalPaise;
+        }
+        if (Schema::hasColumn('subscription_plans', 'duration_days')) {
+            $days = isset($validated['duration_days']) && $validated['duration_days'] !== ''
+                ? (int) $validated['duration_days']
+                : match ($validated['billing_interval']) {
+                    'monthly' => 30,
+                    'yearly' => 365,
+                    default => null,
+                };
+            $attributes['duration_days'] = $days;
+        }
+
+        return $attributes;
     }
 
     private function uniquePlanSlug(string $source, ?int $ignoreId = null): string
