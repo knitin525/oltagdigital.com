@@ -374,4 +374,113 @@ class SubscriptionMarketplaceTest extends TestCase
         $this->assertEquals(54900, $fallbackPlan->billing_price_paise);
         $this->assertEquals(30, $fallbackPlan->resolvedDurationDays());
     }
+
+    public function test_starter_199_plan_enforces_5_files_per_day_and_excludes_free_packages(): void
+    {
+        // Even if a legacy ₹0 free plan exists in DB, homepage & /pricing only show paid subscription packages
+        SubscriptionPlan::create([
+            'name' => 'Free Starter',
+            'slug' => 'free-starter',
+            'billing_price_paise' => 0,
+            'billing_interval' => 'free',
+            'download_limit' => 5,
+            'quota_reset_interval' => 'monthly',
+            'status' => 'active',
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('plans', 0));
+
+        // Provision Starter ₹199 (5 files/day, 30 calendar days) via fallback checkout plan_id=-2
+        $res = $this->actingAs($this->customer)->postJson('/subscriptions/create-order', [
+            'plan_id' => -2,
+        ]);
+        $res->assertOk()->assertJson(['amount_paise' => 19900]);
+
+        $starter = SubscriptionPlan::query()->where('slug', 'starter-monthly')->firstOrFail();
+        $this->assertEquals(5, $starter->resolvedDailyLimit());
+        $this->assertEquals(30, $starter->resolvedDurationDays());
+
+        $sub = app(SubscriptionService::class)->activatePlanForUser($this->customer, $starter);
+
+        // Create 6 paid products + 1 free product
+        Storage::disk('local')->put('downloads/asset.zip', 'ZIPDATA');
+        $paidProducts = [];
+        for ($i = 1; $i <= 6; $i++) {
+            $p = Product::create([
+                'category_id' => $this->category->id,
+                'title' => "Paid Asset {$i}",
+                'slug' => "paid-asset-{$i}",
+                'asset_type' => 'vector',
+                'access_type' => 'subscription',
+                'is_free' => false,
+                'status' => 'published',
+                'published_at' => now(),
+            ]);
+            ProductFile::create([
+                'product_id' => $p->id,
+                'original_name' => 'asset.zip',
+                'display_name' => 'asset.zip',
+                'storage_path' => 'downloads/asset.zip',
+                'storage_driver' => 'local',
+                'size_bytes' => 7,
+                'is_active' => true,
+            ]);
+            $paidProducts[] = $p;
+        }
+
+        $freeAsset = Product::create([
+            'category_id' => $this->category->id,
+            'title' => 'Unlimited Free Asset',
+            'slug' => 'unlimited-free-asset',
+            'asset_type' => 'vector',
+            'access_type' => 'free',
+            'is_free' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+        ProductFile::create([
+            'product_id' => $freeAsset->id,
+            'original_name' => 'asset.zip',
+            'display_name' => 'asset.zip',
+            'storage_path' => 'downloads/asset.zip',
+            'storage_driver' => 'local',
+            'size_bytes' => 7,
+            'is_active' => true,
+        ]);
+
+        // Download 5 different paid assets today -> succeeds
+        for ($i = 0; $i < 5; $i++) {
+            $file = $paidProducts[$i]->files()->firstOrFail();
+            $signed = URL::temporarySignedRoute('downloads.file', now()->addMinutes(5), [
+                'product' => $paidProducts[$i]->id,
+                'file' => $file->id,
+            ]);
+            $this->actingAs($this->customer)->get($signed)->assertOk();
+        }
+
+        // 6th paid asset today is blocked by daily limit = 5
+        $sixthFile = $paidProducts[5]->files()->firstOrFail();
+        $sixthSigned = URL::temporarySignedRoute('downloads.file', now()->addMinutes(5), [
+            'product' => $paidProducts[5]->id,
+            'file' => $sixthFile->id,
+        ]);
+        $this->actingAs($this->customer)->get($sixthSigned)->assertStatus(403);
+
+        $quota = app(SubscriptionService::class)->getUserQuotaSummary($this->customer);
+        $this->assertEquals(5, $quota['daily_download_limit']);
+        $this->assertEquals(5, $quota['daily_downloads_used']);
+        $this->assertEquals(0, $quota['daily_downloads_remaining']);
+        $this->assertTrue($quota['is_exhausted']);
+        $this->assertEquals($sub->id, $quota['subscription_id']);
+
+        // Free assets remain completely unlimited even when daily paid limit is exhausted
+        $freeFile = $freeAsset->files()->firstOrFail();
+        $freeSigned = URL::temporarySignedRoute('downloads.free-file', now()->addMinutes(5), [
+            'product' => $freeAsset->id,
+            'file' => $freeFile->id,
+        ]);
+        $this->actingAs($this->customer)->get($freeSigned)->assertOk();
+    }
 }

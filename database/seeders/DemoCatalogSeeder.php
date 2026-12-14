@@ -311,15 +311,25 @@ class DemoCatalogSeeder extends Seeder
         SiteSetting::setValue('support_hours', 'Mon–Sat, 10:00 AM – 7:00 PM IST');
         SiteSetting::setValue('announcement_text', 'All-access digital creative plans — download templates, videos, vectors, audio & more!');
 
-        // Default Subscription Plans
-        SubscriptionPlan::updateOrCreate(['slug' => 'free-starter'], [
-            'name' => 'Free Starter',
-            'description' => 'Explore free assets and test instant downloads.',
-            'billing_price_paise' => 0,
-            'billing_interval' => 'free',
-            'download_limit' => 5,
+        // Default Subscription Plans (Free assets remain unlimited outside paid packages)
+        SubscriptionPlan::query()->where('slug', 'free-starter')->update(['status' => 'inactive']);
+
+        SubscriptionPlan::updateOrCreate(['slug' => 'starter-monthly'], [
+            'name' => 'Starter Plan',
+            'description' => '5 files per day for 30 exact calendar days.',
+            'billing_price_paise' => 19900,
+            'original_price_paise' => null,
+            'billing_interval' => 'monthly',
+            'duration_days' => 30,
+            'download_limit' => 0,
+            'daily_download_limit' => 5,
             'quota_reset_interval' => 'monthly',
-            'features' => ['Access to all free assets', '5 monthly starter downloads', 'Commercial licence on free packs'],
+            'features' => [
+                '5 downloadable files per day',
+                'Full 30 calendar days validity',
+                'Templates, vectors, audio, photos & fonts included',
+                'Commercial client licence on all downloads',
+            ],
             'status' => 'active',
             'is_featured' => false,
             'sort_order' => 1,
@@ -333,6 +343,7 @@ class DemoCatalogSeeder extends Seeder
             'billing_interval' => 'monthly',
             'duration_days' => 30,
             'download_limit' => 0,
+            'daily_download_limit' => 0,
             'quota_reset_interval' => 'monthly',
             'features' => [
                 'Full 30 calendar days all-access pass',

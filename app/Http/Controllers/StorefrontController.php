@@ -141,6 +141,8 @@ class StorefrontController extends Controller
 
         $plans = SubscriptionPlan::query()
             ->active()
+            ->where('billing_price_paise', '>', 0)
+            ->where('billing_interval', '!=', 'free')
             ->take(3)
             ->get()
             ->map(fn (SubscriptionPlan $p) => $p->toShowcasePayload());

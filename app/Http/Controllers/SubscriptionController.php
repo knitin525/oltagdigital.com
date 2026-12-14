@@ -21,6 +21,8 @@ class SubscriptionController extends Controller
     {
         $plans = SubscriptionPlan::query()
             ->active()
+            ->where('billing_price_paise', '>', 0)
+            ->where('billing_interval', '!=', 'free')
             ->get()
             ->map(fn (SubscriptionPlan $p) => $p->toShowcasePayload());
 
@@ -40,32 +42,63 @@ class SubscriptionController extends Controller
         ]);
 
         $planId = (int) $validated['plan_id'];
-        if ($planId === 0 && SubscriptionPlan::query()->count() === 0) {
-            $attrs = [
-                'name' => 'Full Subscription',
-                'slug' => 'full-subscription-monthly',
-                'description' => 'Complete all-access creative library pass for 30 exact calendar days.',
-                'billing_price_paise' => 54900,
-                'billing_interval' => 'monthly',
-                'download_limit' => 0,
-                'quota_reset_interval' => 'monthly',
-                'features' => [
-                    'Full 30 calendar days unlimited access',
-                    'All Video Templates, Footage, WAV Audio & SFX',
-                    'Vectors, Design Kits, Fonts, UI Kits & 3D Assets',
-                    'Commercial client licence & instant PDF invoices',
-                ],
-                'status' => 'active',
-                'is_featured' => true,
-                'sort_order' => 1,
-            ];
-            if (Schema::hasColumn('subscription_plans', 'original_price_paise')) {
-                $attrs['original_price_paise'] = 99900;
+        if (in_array($planId, [0, -2], true) && SubscriptionPlan::query()->where('billing_price_paise', '>', 0)->count() === 0) {
+            if ($planId === -2) {
+                $attrs = [
+                    'name' => 'Starter Plan',
+                    'slug' => 'starter-monthly',
+                    'description' => '5 files every day across 30 full calendar days.',
+                    'billing_price_paise' => 19900,
+                    'billing_interval' => 'monthly',
+                    'download_limit' => 0,
+                    'quota_reset_interval' => 'monthly',
+                    'features' => [
+                        '5 downloadable files per day',
+                        'Valid for 30 calendar days from activation',
+                        'Templates, vectors, audio, photos & fonts included',
+                        'Commercial client licence included',
+                    ],
+                    'status' => 'active',
+                    'is_featured' => false,
+                    'sort_order' => 1,
+                ];
+                if (Schema::hasColumn('subscription_plans', 'duration_days')) {
+                    $attrs['duration_days'] = 30;
+                }
+                if (Schema::hasColumn('subscription_plans', 'daily_download_limit')) {
+                    $attrs['daily_download_limit'] = 5;
+                }
+                $plan = SubscriptionPlan::create($attrs);
+            } else {
+                $attrs = [
+                    'name' => 'Full Subscription',
+                    'slug' => 'full-subscription-monthly',
+                    'description' => 'Complete all-access creative library pass for 30 exact calendar days.',
+                    'billing_price_paise' => 54900,
+                    'billing_interval' => 'monthly',
+                    'download_limit' => 0,
+                    'quota_reset_interval' => 'monthly',
+                    'features' => [
+                        'Full 30 calendar days unlimited access',
+                        'All Video Templates, Footage, WAV Audio & SFX',
+                        'Vectors, Design Kits, Fonts, UI Kits & 3D Assets',
+                        'Commercial client licence & instant PDF invoices',
+                    ],
+                    'status' => 'active',
+                    'is_featured' => true,
+                    'sort_order' => 2,
+                ];
+                if (Schema::hasColumn('subscription_plans', 'original_price_paise')) {
+                    $attrs['original_price_paise'] = 99900;
+                }
+                if (Schema::hasColumn('subscription_plans', 'duration_days')) {
+                    $attrs['duration_days'] = 30;
+                }
+                if (Schema::hasColumn('subscription_plans', 'daily_download_limit')) {
+                    $attrs['daily_download_limit'] = 0;
+                }
+                $plan = SubscriptionPlan::create($attrs);
             }
-            if (Schema::hasColumn('subscription_plans', 'duration_days')) {
-                $attrs['duration_days'] = 30;
-            }
-            $plan = SubscriptionPlan::create($attrs);
         } else {
             $plan = SubscriptionPlan::query()->where('status', 'active')->findOrFail($planId);
         }

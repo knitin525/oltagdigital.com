@@ -1,9 +1,11 @@
 import React from 'react';
 import { Link } from '@inertiajs/react';
 import {
+    ArrowRight,
     CalendarDays,
     CheckCircle2,
     Crown,
+    Gift,
     Globe,
     ShieldCheck,
     Sparkles,
@@ -23,6 +25,7 @@ export interface ShowcasePlanItem {
     billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
     duration_days?: number | null;
     download_limit: number;
+    daily_download_limit?: number | null;
     quota_reset_interval: string;
     features: string[];
     is_featured: boolean;
@@ -39,22 +42,24 @@ interface Props {
 
 const DEFAULT_FALLBACK_PLANS: ShowcasePlanItem[] = [
     {
-        id: -1,
-        name: 'Free Starter',
-        slug: 'free-starter',
-        description: 'Try Oltag Digital quality with free samples, vectors, and audio previews.',
-        billing_price_paise: 0,
+        id: -2,
+        name: 'Starter Plan',
+        slug: 'starter-monthly',
+        description: 'Great for daily creators — download 5 files per day for 30 calendar days.',
+        billing_price_paise: 19900,
         original_price_paise: null,
         discount_percent: 0,
         savings_paise: 0,
-        billing_interval: 'free',
-        duration_days: null,
-        download_limit: 5,
+        billing_interval: 'monthly',
+        duration_days: 30,
+        download_limit: 0,
+        daily_download_limit: 5,
         quota_reset_interval: 'monthly',
         features: [
-            'Instant access to all Free Sample packs',
-            '5 starter downloads per month',
-            'Preview WAV waveforms & HD videos',
+            '5 files per day (resets daily)',
+            'Full 30 calendar days subscription period',
+            'Templates, vectors, audio, photos & fonts included',
+            'Commercial licence on all downloads',
         ],
         is_featured: false,
     },
@@ -70,6 +75,7 @@ const DEFAULT_FALLBACK_PLANS: ShowcasePlanItem[] = [
         billing_interval: 'monthly',
         duration_days: 30,
         download_limit: 0,
+        daily_download_limit: 0,
         quota_reset_interval: 'monthly',
         features: [
             'Full 30 calendar days unlimited access',
@@ -91,8 +97,12 @@ export default function SubscriptionPlansShowcase({
 }: Props) {
     const { currency, changeCurrency, formatPrice } = useCurrency();
 
-    const activePlans = plans.length > 0 ? plans : DEFAULT_FALLBACK_PLANS;
-    const showAgencyCard = plans.length === 0 || activePlans.length < 3;
+    // Paid subscription packages only — Free Assets is highlighted in its own dedicated banner below
+    const paidDbPlans = plans.filter(
+        (p) => p.billing_interval !== 'free' && p.billing_price_paise > 0
+    );
+    const activePlans = paidDbPlans.length > 0 ? paidDbPlans : DEFAULT_FALLBACK_PLANS;
+    const showAgencyCard = paidDbPlans.length === 0 || activePlans.length < 3;
 
     const resolveOfferStats = (plan: ShowcasePlanItem) => {
         const originalPaise =
@@ -185,21 +195,33 @@ export default function SubscriptionPlansShowcase({
                 </span>
             </div>
 
+            {/* Subscription Plans Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto items-stretch">
                 {activePlans.map((plan) => {
                     const isFeatured = plan.is_featured;
-                    const isFree = plan.billing_interval === 'free' || plan.billing_price_paise === 0;
                     const isCurrent = hasActiveSubscription && currentPlanId === plan.id && plan.id > 0;
                     const { originalPaise, discountPct, savingsPaise, durationDays } =
                         resolveOfferStats(plan);
+                    const dailyLimit = Number(plan.daily_download_limit ?? 0);
                     const intervalLabel =
                         durationDays === 30
                             ? '30 Calendar Days'
                             : durationDays
                               ? `${durationDays} Calendar Days`
-                              : plan.billing_interval === 'free'
-                                ? 'Forever'
-                                : plan.billing_interval;
+                              : plan.billing_interval;
+
+                    const quotaText =
+                        dailyLimit > 0
+                            ? `${dailyLimit} files / day (${durationDays ?? 30} days)`
+                            : plan.download_limit === 0
+                              ? 'Unlimited full-library downloads'
+                              : `${plan.download_limit} downloads per ${
+                                    durationDays === 30
+                                        ? '30 calendar days'
+                                        : plan.quota_reset_interval === 'yearly'
+                                          ? 'year'
+                                          : 'month'
+                                }`;
 
                     return (
                         <div
@@ -220,28 +242,23 @@ export default function SubscriptionPlansShowcase({
                             )}
 
                             <div>
-                                <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                        <h3
-                                            className={`font-display font-bold text-xl ${
-                                                isFeatured ? 'text-white' : 'text-zinc-900'
-                                            }`}
-                                        >
-                                            {plan.name}
-                                        </h3>
-                                        {plan.description && (
-                                            <p
-                                                className={`text-xs mt-1.5 leading-relaxed min-h-[34px] ${
-                                                    isFeatured ? 'text-zinc-300' : 'text-zinc-600'
-                                                }`}
-                                            >
-                                                {plan.description}
-                                            </p>
-                                        )}
-                                    </div>
-                                </div>
+                                <h3
+                                    className={`font-display font-bold text-xl ${
+                                        isFeatured ? 'text-white' : 'text-zinc-900'
+                                    }`}
+                                >
+                                    {plan.name}
+                                </h3>
+                                {plan.description && (
+                                    <p
+                                        className={`text-xs mt-1.5 leading-relaxed min-h-[34px] ${
+                                            isFeatured ? 'text-zinc-300' : 'text-zinc-600'
+                                        }`}
+                                    >
+                                        {plan.description}
+                                    </p>
+                                )}
 
-                                {/* Calendar validity badge */}
                                 <div className="mt-4">
                                     <span
                                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
@@ -253,13 +270,10 @@ export default function SubscriptionPlansShowcase({
                                         <CalendarDays className="w-3.5 h-3.5" />
                                         {durationDays
                                             ? `1 Month · ${durationDays} Calendar Days`
-                                            : isFree
-                                              ? 'Free Starter Access'
-                                              : plan.billing_interval}
+                                            : plan.billing_interval}
                                     </span>
                                 </div>
 
-                                {/* Pricing & Discount Box */}
                                 <div
                                     className={`mt-4 rounded-2xl p-4 ${
                                         isFeatured
@@ -269,11 +283,7 @@ export default function SubscriptionPlansShowcase({
                                 >
                                     {originalPaise && discountPct > 0 && (
                                         <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                                            <span
-                                                className={`text-sm font-semibold line-through ${
-                                                    isFeatured ? 'text-zinc-400' : 'text-zinc-400'
-                                                }`}
-                                            >
+                                            <span className="text-sm font-semibold line-through text-zinc-400">
                                                 {formatPrice(originalPaise)}
                                             </span>
                                             <span className="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[11px] font-extrabold uppercase tracking-wide">
@@ -295,11 +305,7 @@ export default function SubscriptionPlansShowcase({
                                                 isFeatured ? 'text-white' : 'text-zinc-900'
                                             }`}
                                         >
-                                            {isFree
-                                                ? currency === 'USD'
-                                                    ? '$0'
-                                                    : '₹0'
-                                                : formatPrice(plan.billing_price_paise)}
+                                            {formatPrice(plan.billing_price_paise)}
                                         </span>
                                         <span
                                             className={`text-xs font-medium ${
@@ -322,15 +328,7 @@ export default function SubscriptionPlansShowcase({
                                     }`}
                                 >
                                     <Zap className="w-3.5 h-3.5" />
-                                    {plan.download_limit === 0
-                                        ? 'Unlimited full-library downloads'
-                                        : `${plan.download_limit} downloads per ${
-                                              durationDays === 30
-                                                  ? '30 calendar days'
-                                                  : plan.quota_reset_interval === 'yearly'
-                                                    ? 'year'
-                                                    : 'month'
-                                          }`}
+                                    {quotaText}
                                 </div>
 
                                 <ul
@@ -354,7 +352,7 @@ export default function SubscriptionPlansShowcase({
                             <div className="mt-7">
                                 {mode === 'home' ? (
                                     <Link
-                                        href={isFree ? '/explore?access=free' : '/pricing'}
+                                        href="/pricing"
                                         className={`w-full py-3 px-4 rounded-xl text-center text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
                                             isFeatured
                                                 ? 'bg-[#28A745] hover:bg-[#218838] text-white shadow-lg shadow-emerald-600/25'
@@ -363,17 +361,8 @@ export default function SubscriptionPlansShowcase({
                                     >
                                         {isFeatured && <Crown className="w-4 h-4" />}
                                         <span>
-                                            {isFree
-                                                ? 'Browse Free Assets'
-                                                : `Unlock ${plan.name} — ${formatPrice(plan.billing_price_paise)}`}
+                                            Unlock {plan.name} — {formatPrice(plan.billing_price_paise)}
                                         </span>
-                                    </Link>
-                                ) : isFree && plans.length === 0 ? (
-                                    <Link
-                                        href="/explore?access=free"
-                                        className="w-full py-3 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-center text-sm font-bold flex items-center justify-center gap-2 transition-colors"
-                                    >
-                                        <span>Browse Free Assets</span>
                                     </Link>
                                 ) : (
                                     <button
@@ -394,9 +383,7 @@ export default function SubscriptionPlansShowcase({
                                                 ? 'Current Active Plan'
                                                 : loadingPlanId === plan.id
                                                   ? 'Activating...'
-                                                  : isFree
-                                                    ? 'Activate Free Plan'
-                                                    : `Subscribe Now — ${formatPrice(plan.billing_price_paise)}`}
+                                                  : `Subscribe Now — ${formatPrice(plan.billing_price_paise)}`}
                                         </span>
                                     </button>
                                 )}
@@ -458,6 +445,35 @@ export default function SubscriptionPlansShowcase({
                         </div>
                     </div>
                 )}
+            </div>
+
+            {/* Separate Highlight Banner for Unlimited Free Assets (Outside Subscription Packages) */}
+            <div className="max-w-6xl mx-auto mt-8 rounded-3xl bg-white border-2 border-[#28A745]/30 shadow-md p-6 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+                <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-[#28A745] flex items-center justify-center shrink-0">
+                        <Gift className="w-6 h-6" />
+                    </div>
+                    <div>
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#28A745] text-[11px] font-extrabold uppercase tracking-wider mb-1.5">
+                            100% Free Forever · No Subscription Required
+                        </div>
+                        <h3 className="font-display font-extrabold text-xl text-zinc-900">
+                            Unlimited Free Assets for Everyone
+                        </h3>
+                        <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
+                            Download and use unlimited free templates, vector packs, videos, and audio
+                            tracks anytime — anyone can access them freely with zero subscription or daily limits.
+                        </p>
+                    </div>
+                </div>
+
+                <Link
+                    href="/explore?access=free"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white text-sm font-bold shadow-sm transition-colors shrink-0 w-full md:w-auto"
+                >
+                    <span>Explore Unlimited Free Assets</span>
+                    <ArrowRight className="w-4 h-4" />
+                </Link>
             </div>
         </div>
     );

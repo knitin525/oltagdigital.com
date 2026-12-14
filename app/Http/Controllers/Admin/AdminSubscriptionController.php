@@ -42,6 +42,7 @@ class AdminSubscriptionController extends Controller
                 'billing_interval' => $p->billing_interval,
                 'duration_days' => $p->resolvedDurationDays(),
                 'download_limit' => $p->download_limit,
+                'daily_download_limit' => $p->resolvedDailyLimit(),
                 'quota_reset_interval' => $p->quota_reset_interval,
                 'features' => $p->features ?? [],
                 'status' => $p->status,
@@ -231,6 +232,7 @@ class AdminSubscriptionController extends Controller
             'billing_interval' => ['required', 'in:monthly,yearly,lifetime,free'],
             'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'download_limit' => ['required', 'integer', 'min:0', 'max:1000000'],
+            'daily_download_limit' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'quota_reset_interval' => ['required', 'in:monthly,yearly,never'],
             'features' => ['nullable'],
             'status' => ['nullable', 'in:active,inactive'],
@@ -275,6 +277,10 @@ class AdminSubscriptionController extends Controller
                     default => null,
                 };
             $attributes['duration_days'] = $days;
+        }
+
+        if (Schema::hasColumn('subscription_plans', 'daily_download_limit')) {
+            $attributes['daily_download_limit'] = max(0, (int) ($validated['daily_download_limit'] ?? 0));
         }
 
         return $attributes;

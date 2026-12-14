@@ -17,6 +17,7 @@ interface PlanItem {
     billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
     duration_days?: number | null;
     download_limit: number;
+    daily_download_limit?: number | null;
     quota_reset_interval: 'monthly' | 'yearly' | 'never';
     features: string[];
     status: 'active' | 'inactive';
@@ -43,6 +44,7 @@ export default function SubscriptionPlans({ plans }: Props) {
         billing_interval: 'monthly' as PlanItem['billing_interval'],
         duration_days: '30',
         download_limit: 0,
+        daily_download_limit: 0,
         quota_reset_interval: 'monthly' as PlanItem['quota_reset_interval'],
         features: '',
         status: 'active' as 'active' | 'inactive',
@@ -67,6 +69,7 @@ export default function SubscriptionPlans({ plans }: Props) {
             billing_interval: plan.billing_interval,
             duration_days: plan.duration_days ? String(plan.duration_days) : '',
             download_limit: plan.download_limit,
+            daily_download_limit: plan.daily_download_limit ?? 0,
             quota_reset_interval: plan.quota_reset_interval,
             features: (plan.features || []).join('\n'),
             status: plan.status,
@@ -198,7 +201,7 @@ export default function SubscriptionPlans({ plans }: Props) {
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                                    Download Limit (0 = Unlimited)
+                                    Period Limit (0 = Unlimited)
                                 </label>
                                 <input
                                     type="number"
@@ -208,6 +211,21 @@ export default function SubscriptionPlans({ plans }: Props) {
                                     onChange={(e) =>
                                         setData('download_limit', Number(e.target.value))
                                     }
+                                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                                    Daily File Limit (0 = No Daily Cap)
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={data.daily_download_limit}
+                                    onChange={(e) =>
+                                        setData('daily_download_limit', Number(e.target.value))
+                                    }
+                                    placeholder="e.g. 5 for Starter"
                                     className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm"
                                 />
                             </div>
@@ -344,9 +362,11 @@ export default function SubscriptionPlans({ plans }: Props) {
                                 </div>
 
                                 <div className="text-xs font-semibold text-[#28A745] mb-3">
-                                    {plan.download_limit === 0
-                                        ? 'Unlimited downloads'
-                                        : `${plan.download_limit} downloads / ${plan.quota_reset_interval}`}
+                                    {plan.daily_download_limit && plan.daily_download_limit > 0
+                                        ? `${plan.daily_download_limit} files / day`
+                                        : plan.download_limit === 0
+                                          ? 'Unlimited downloads'
+                                          : `${plan.download_limit} downloads / ${plan.quota_reset_interval}`}
                                 </div>
 
                                 {plan.description && (

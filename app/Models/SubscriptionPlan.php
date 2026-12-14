@@ -17,6 +17,7 @@ class SubscriptionPlan extends Model
         'billing_interval',
         'duration_days',
         'download_limit',
+        'daily_download_limit',
         'quota_reset_interval',
         'features',
         'status',
@@ -31,6 +32,7 @@ class SubscriptionPlan extends Model
             'original_price_paise' => 'integer',
             'duration_days' => 'integer',
             'download_limit' => 'integer',
+            'daily_download_limit' => 'integer',
             'features' => 'array',
             'is_featured' => 'boolean',
             'sort_order' => 'integer',
@@ -91,6 +93,11 @@ class SubscriptionPlan extends Model
         };
     }
 
+    public function resolvedDailyLimit(): int
+    {
+        return max(0, (int) ($this->daily_download_limit ?? 0));
+    }
+
     public function toShowcasePayload(): array
     {
         return [
@@ -105,6 +112,7 @@ class SubscriptionPlan extends Model
             'billing_interval' => $this->billing_interval,
             'duration_days' => $this->resolvedDurationDays(),
             'download_limit' => $this->download_limit,
+            'daily_download_limit' => $this->resolvedDailyLimit(),
             'quota_reset_interval' => $this->quota_reset_interval,
             'features' => $this->features ?? [],
             'is_featured' => $this->is_featured,

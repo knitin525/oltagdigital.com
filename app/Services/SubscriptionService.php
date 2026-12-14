@@ -78,6 +78,19 @@ class SubscriptionService
         $remaining = $usage->remainingDownloads();
         $isExhausted = ! $usage->hasRemainingQuota();
 
+        $dailyLimit = $subscription->plan?->resolvedDailyLimit() ?? 0;
+        $dailyUsed = $dailyLimit > 0 ? $this->dailyDownloadsUsed($user->id, $subscription->id) : 0;
+        $dailyRemaining = $dailyLimit > 0 ? max(0, $dailyLimit - $dailyUsed) : null;
+
+        if ($dailyLimit > 0) {
+            if ($dailyRemaining <= 0) {
+                $isExhausted = true;
+            }
+            $remaining = $remaining === null
+                ? $dailyRemaining
+                : min($remaining, $dailyRemaining);
+        }
+
         return [
             'has_active_subscription' => true,
             'status' => $subscription->status,
@@ -88,12 +101,16 @@ class SubscriptionService
                 'slug' => $subscription->plan->slug,
                 'billing_interval' => $subscription->plan->billing_interval,
                 'download_limit' => $subscription->plan->download_limit,
+                'daily_download_limit' => $dailyLimit,
                 'quota_reset_interval' => $subscription->plan->quota_reset_interval,
                 'billing_price_paise' => $subscription->plan->billing_price_paise,
             ],
             'downloads_used' => $usage->downloads_used,
             'download_limit' => $usage->download_limit,
             'downloads_remaining' => $remaining,
+            'daily_download_limit' => $dailyLimit,
+            'daily_downloads_used' => $dailyUsed,
+            'daily_downloads_remaining' => $dailyRemaining,
             'reset_date' => $usage->period_end?->toIso8601String(),
             'ends_at' => $subscription->ends_at?->toIso8601String(),
             'is_exhausted' => $isExhausted,
@@ -267,6 +284,11 @@ class SubscriptionService
                 throw new HttpException(403, 'Download limit reached for your current subscription period. Upgrade your plan to continue.');
             }
 
+            $dailyLimit = $subscription->plan?->resolvedDailyLimit() ?? 0;
+            if (! $recentSameDownload && $dailyLimit > 0 && $this->dailyDownloadsUsed($user->id, $subscription->id) >= $dailyLimit) {
+                throw new HttpException(403, "Daily download limit of {$dailyLimit} files reached for today. Resets tomorrow or upgrade to Full Subscription.");
+            }
+
             // Prepare/verify file delivery BEFORE committing the credit deduction
             $delivery = $prepareDelivery();
 
@@ -287,6 +309,17 @@ class SubscriptionService
                 'delivery' => $delivery,
             ];
         });
+    }
+
+    private function dailyDownloadsUsed(int $userId, int $subscriptionId): int
+    {
+        return DownloadLog::query()
+            ->where('user_id', $userId)
+            ->where('subscription_id', $subscriptionId)
+            ->where('access_type', 'subscription')
+            ->where('credits_deducted', '>', 0)
+            ->where('downloaded_at', '>=', now()->startOfDay())
+            ->count();
     }
 
     private function logDownload(
