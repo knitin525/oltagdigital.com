@@ -30,7 +30,7 @@ class SiteSetting extends Model
             'support_phone' => $rows['support_phone'] ?? '+91 98765 43210',
             'support_whatsapp' => $rows['support_whatsapp'] ?? '+91 98765 43210',
             'support_hours' => $rows['support_hours'] ?? 'Mon–Sat, 10:00 AM – 7:00 PM IST',
-            'announcement_text' => $rows['announcement_text'] ?? 'Launch Offer: Use code OLTAG20 for 20% off all design packs & bundles',
+            'announcement_text' => $rows['announcement_text'] ?? 'All-access digital creative plans — download templates, videos, vectors, audio & more!',
             'refund_policy_summary' => $rows['refund_policy_summary'] ?? 'Because digital assets are delivered immediately, refunds apply only if files are corrupt or materially different from the listing and unresolved by support within 48 hours.',
         ];
     }

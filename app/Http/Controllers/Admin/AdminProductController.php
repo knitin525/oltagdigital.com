@@ -113,7 +113,13 @@ class AdminProductController extends Controller
         $accessType = $this->resolveAccessType($request, $validated);
         $isFree = $accessType === 'free';
         $assetType = $this->resolveAssetType($validated);
-        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $request->input('metadata', []));
+        $metadataInput = (array) ($request->input('metadata') ?? []);
+        $topLivePreviewUrl = $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null);
+        if ($topLivePreviewUrl && empty($metadataInput['live_preview_url'])) {
+            $metadataInput['live_preview_url'] = $topLivePreviewUrl;
+        }
+        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $metadataInput);
+        $livePreviewUrl = $topLivePreviewUrl ?? $this->normalizeLivePreviewUrl($metadata['live_preview_url'] ?? null);
 
         $thumbnailPath = null;
         $thumbnailSource = null;
@@ -135,6 +141,7 @@ class AdminProductController extends Controller
             $isFree,
             $assetType,
             $metadata,
+            $livePreviewUrl,
             $thumbnailPath,
             $thumbnailSource,
             $previewMedia,
@@ -164,6 +171,7 @@ class AdminProductController extends Controller
                 'thumbnail_source' => $thumbnailSource,
                 'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
                 'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
+                'live_preview_url' => $livePreviewUrl,
                 'preview_media' => $previewMedia,
                 'status' => $status,
                 'published_at' => $publishedAt,
@@ -204,7 +212,12 @@ class AdminProductController extends Controller
                 'compatible_software' => implode(', ', $product->compatible_software ?? []),
                 'software_requirements' => $product->software_requirements ?? '',
                 'tags' => implode(', ', $product->tags ?? []),
-                'metadata' => $product->metadata ?? [],
+                'metadata' => array_merge(
+                    $product->metadata ?? [],
+                    $product->live_preview_url && empty($product->metadata['live_preview_url'])
+                        ? ['live_preview_url' => $product->live_preview_url]
+                        : []
+                ),
                 'is_free' => $product->isFreeAccess(),
                 'access_type' => $product->isFreeAccess() ? 'free' : 'subscription',
                 'license_type' => $product->license_type,
@@ -213,6 +226,7 @@ class AdminProductController extends Controller
                 'thumbnail_source' => $product->thumbnail_source,
                 'preview_type' => $product->preview_type,
                 'video_preview_url' => $product->video_preview_url ?? '',
+                'live_preview_url' => $product->live_preview_url ?? ($product->metadata['live_preview_url'] ?? ''),
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($m, $idx) => [
                     'index' => $idx,
                     'type' => $m['type'] ?? 'image',
@@ -252,7 +266,13 @@ class AdminProductController extends Controller
         $accessType = $this->resolveAccessType($request, $validated);
         $isFree = $accessType === 'free';
         $assetType = $this->resolveAssetType($validated, $product->asset_type ?? 'other');
-        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $request->input('metadata', []));
+        $metadataInput = (array) ($request->input('metadata') ?? []);
+        $topLivePreviewUrl = $this->normalizeLivePreviewUrl($validated['live_preview_url'] ?? null);
+        if ($topLivePreviewUrl && empty($metadataInput['live_preview_url'])) {
+            $metadataInput['live_preview_url'] = $topLivePreviewUrl;
+        }
+        $metadata = AssetSchemaService::sanitizeMetadata($assetType, $metadataInput);
+        $livePreviewUrl = $topLivePreviewUrl ?? $this->normalizeLivePreviewUrl($metadata['live_preview_url'] ?? null);
 
         $thumbnailPath = $product->thumbnail_path;
         $thumbnailSource = $product->thumbnail_source;
@@ -294,6 +314,7 @@ class AdminProductController extends Controller
             'thumbnail_source' => $thumbnailSource,
             'preview_type' => $validated['preview_type'] ?? AssetSchemaService::defaultPreviewType($assetType),
             'video_preview_url' => VideoPreviewService::validateAndNormalize($validated['video_preview_url'] ?? null),
+            'live_preview_url' => $livePreviewUrl,
             'preview_media' => $mergedPreviews,
             'status' => $status,
             'published_at' => $publishedAt,
@@ -329,6 +350,9 @@ class AdminProductController extends Controller
                 'original_name' => $file->original_name,
                 'display_name' => $file->display_name,
                 'storage_path' => $file->storage_path,
+                'storage_driver' => $file->storage_driver ?? 'local',
+                'external_file_id' => $file->external_file_id,
+                'external_url' => $file->external_url,
                 'mime_type' => $file->mime_type,
                 'size_bytes' => $file->size_bytes,
                 'version' => $file->version,
@@ -336,6 +360,7 @@ class AdminProductController extends Controller
                 'sort_order' => $file->sort_order,
             ]);
         }
+        $copy->syncFileSizeCache();
 
         return redirect("/admin/products/{$copy->id}/edit")
             ->with('success', 'Duplicated as a new draft.');
@@ -483,6 +508,7 @@ class AdminProductController extends Controller
                     }
                 },
             ],
+            'live_preview_url' => ['nullable', 'url:http,https', 'max:2048'],
             'status' => ['required', 'in:draft,scheduled,published,unpublished,archived'],
             'scheduled_for' => ['nullable', 'date'],
             'is_featured' => ['boolean'],
@@ -506,13 +532,26 @@ class AdminProductController extends Controller
         $legacy = $validated['product_type'] ?? '';
         $map = [
             'design_template' => 'graphic_template',
+            'psd' => 'graphic_template',
             'audio' => 'music',
+            'audio_pack' => 'music',
+            'preset' => 'lightroom_preset',
             'ebook' => 'other',
         ];
 
         $mapped = $map[$legacy] ?? $legacy;
 
         return in_array($mapped, AssetSchemaService::keys(), true) ? $mapped : $fallback;
+    }
+
+    private function normalizeLivePreviewUrl(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim($value);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     private function resolveAccessType(Request $request, array $validated): string

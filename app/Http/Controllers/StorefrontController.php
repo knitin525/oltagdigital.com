@@ -8,6 +8,7 @@ use App\Models\Bundle;
 use App\Models\Category;
 use App\Models\HomepageCollection;
 use App\Models\Product;
+use App\Models\SubscriptionPlan;
 use App\Models\SupportQuery;
 use App\Services\AdSenseService;
 use App\Services\AssetSchemaService;
@@ -20,6 +21,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -71,12 +73,113 @@ class StorefrontController extends Controller
                 'products' => $c->products->map(fn (Product $p) => $this->serializeProductCard($p)),
             ]);
 
+        $audioTracks = Product::query()
+            ->published()
+            ->where(function ($q) {
+                $q->whereIn('asset_type', ['music', 'sound_effect'])
+                    ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                    ->orWhere('preview_type', 'audio');
+            })
+            ->with(['category:id,name,slug', 'activeFiles'])
+            ->latest('published_at')
+            ->take(8)
+            ->get()
+            ->map(fn (Product $p) => $this->serializeProductCard($p));
+
+        $plans = SubscriptionPlan::query()
+            ->active()
+            ->take(3)
+            ->get()
+            ->map(fn (SubscriptionPlan $p) => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'slug' => $p->slug,
+                'description' => $p->description,
+                'billing_price_paise' => $p->billing_price_paise,
+                'billing_interval' => $p->billing_interval,
+                'download_limit' => $p->download_limit,
+                'quota_reset_interval' => $p->quota_reset_interval,
+                'features' => $p->features ?? [],
+                'is_featured' => $p->is_featured,
+            ]);
+
         return Inertia::render('Storefront/Home', [
             'categories' => $categories,
             'featuredProducts' => $featuredProducts,
             'newArrivals' => $newArrivals,
+            'audioTracks' => $audioTracks,
             'featuredBundles' => $featuredBundles,
             'collections' => $collections,
+            'plans' => $plans,
+        ]);
+    }
+
+    public function audio(Request $request): Response
+    {
+        $search = trim((string) $request->query('q', ''));
+        $tag = trim((string) $request->query('tag', ''));
+        $accessFilter = trim((string) $request->query('access', $request->query('price', '')));
+
+        $query = Product::query()
+            ->published()
+            ->where(function ($q) {
+                $q->whereIn('asset_type', ['music', 'sound_effect'])
+                    ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                    ->orWhere('preview_type', 'audio');
+            })
+            ->with(['category:id,name,slug', 'activeFiles']);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('short_description', 'like', "%{$search}%")
+                    ->orWhere('file_format', 'like', "%{$search}%")
+                    ->orWhere('tags', 'like', "%{$search}%");
+            });
+        }
+
+        if ($tag !== '') {
+            $query->where('tags', 'like', "%\"{$tag}\"%");
+        }
+
+        if ($accessFilter === 'free') {
+            $query->where(function ($q) {
+                $q->where('access_type', 'free')->orWhere('is_free', true);
+            });
+        } elseif ($accessFilter === 'subscription') {
+            $query->where('access_type', '!=', 'free')->where('is_free', false);
+        }
+
+        $tracks = $query->latest('published_at')
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString()
+            ->through(fn (Product $p) => $this->serializeProductCard($p));
+
+        $availableTags = Product::query()
+            ->published()
+            ->where(function ($q) {
+                $q->whereIn('asset_type', ['music', 'sound_effect'])
+                    ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                    ->orWhere('preview_type', 'audio');
+            })
+            ->pluck('tags')
+            ->flatten()
+            ->filter(fn ($t) => is_string($t) && trim($t) !== '')
+            ->map(fn ($t) => trim($t))
+            ->unique()
+            ->take(14)
+            ->values()
+            ->all();
+
+        return Inertia::render('Storefront/Audio', [
+            'tracks' => $tracks,
+            'availableTags' => $availableTags,
+            'filters' => [
+                'q' => $search,
+                'tag' => $tag,
+                'price' => $accessFilter,
+            ],
         ]);
     }
 
@@ -291,6 +394,7 @@ class StorefrontController extends Controller
                 'thumbnail_url' => $this->publicUrl($product->thumbnail_path),
                 'preview_type' => $product->preview_type,
                 'video_preview' => VideoPreviewService::toFrontendPayload($product->video_preview_url),
+                'live_preview_url' => $product->live_preview_url ?: ($product->metadata['live_preview_url'] ?? null),
                 'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
                     'type' => $item['type'] ?? 'image',
                     'url' => $this->publicUrl($item['path'] ?? null),
@@ -301,14 +405,26 @@ class StorefrontController extends Controller
                 'download_count' => $product->download_count,
                 'is_demo' => $product->is_demo,
                 'category' => $product->category,
-                'files' => $product->activeFiles->map(fn ($f) => [
-                    'id' => $f->id,
-                    'display_name' => $f->display_name,
-                    'mime_type' => $f->mime_type,
-                    'size_bytes' => $f->size_bytes,
-                    'size_formatted' => FileSizeFormatter::format((int) $f->size_bytes),
-                    'version' => $f->version,
-                ]),
+                'files' => $product->activeFiles->map(function ($f) use ($product, $alreadyOwned): array {
+                    $row = [
+                        'id' => $f->id,
+                        'display_name' => $f->display_name,
+                        'mime_type' => $f->mime_type,
+                        'size_bytes' => $f->size_bytes,
+                        'size_formatted' => FileSizeFormatter::format((int) $f->size_bytes),
+                        'version' => $f->version,
+                    ];
+
+                    if ($alreadyOwned || $product->isFreeAccess()) {
+                        $row['download_url'] = URL::temporarySignedRoute(
+                            $alreadyOwned ? 'downloads.file' : 'downloads.free-file',
+                            now()->addMinutes(30),
+                            ['product' => $product->id, 'file' => $f->id]
+                        );
+                    }
+
+                    return $row;
+                }),
                 'total_size_bytes' => $totalSizeBytes,
                 'file_size_formatted' => FileSizeFormatter::format($totalSizeBytes),
             ],
@@ -519,6 +635,20 @@ class StorefrontController extends Controller
     private function serializeProductCard(Product $p): array
     {
         $sizeBytes = (int) $p->downloadable_file_size_bytes;
+        $audioPreview = collect($p->preview_media ?? [])->firstWhere('type', 'audio');
+        $isAudioTrack = in_array($p->asset_type, ['music', 'sound_effect'], true)
+            || in_array($p->product_type, ['audio', 'audio_pack', 'sound_effect'], true)
+            || $p->preview_type === 'audio';
+        $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
+
+        $downloadUrl = null;
+        if ($p->isFreeAccess() && $firstFile) {
+            $downloadUrl = URL::temporarySignedRoute(
+                $isAudioTrack ? 'downloads.audio-free' : 'downloads.free-file',
+                now()->addMinutes(30),
+                ['product' => $p->id, 'file' => $firstFile->id]
+            );
+        }
 
         return [
             'id' => $p->id,
@@ -537,6 +667,10 @@ class StorefrontController extends Controller
             'is_demo' => $p->is_demo,
             'preview_type' => $p->preview_type,
             'video_preview' => VideoPreviewService::toFrontendPayload($p->video_preview_url),
+            'live_preview_url' => $p->live_preview_url ?: ($p->metadata['live_preview_url'] ?? null),
+            'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
+            'tags' => array_slice($p->tags ?? [], 0, 3),
+            'download_url' => $downloadUrl,
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
             'category' => $p->category ? [
                 'id' => $p->category->id,

@@ -2,13 +2,12 @@ import React from 'react';
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowUpRight,
+    Crown,
     Download,
     IndianRupee,
     Package,
     PackagePlus,
-    Receipt,
     RotateCcw,
-    ShoppingBag,
     Users,
 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
@@ -26,6 +25,10 @@ interface DashboardProps {
         refunded_orders_count: number;
         total_units_sold: number;
         total_downloads_count: number;
+        free_downloads_count: number;
+        paid_subscription_downloads_count: number;
+        active_subscribers_count: number;
+        subscription_revenue_paise: number;
         total_products_count: number;
         published_products_count: number;
         total_users_count: number;
@@ -37,9 +40,10 @@ interface DashboardProps {
         title: string;
         slug: string;
         category: string | null;
+        access_type: 'free' | 'subscription';
+        file_size_formatted: string;
         sales_count: number;
         download_count: number;
-        effective_price_paise: number;
         status: string;
     }[];
     recentOrders: {
@@ -75,7 +79,7 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                             Store Performance &amp; Operations
                         </h2>
                         <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-                            Manage digital products, track real INR sales, and resolve customer downloads.
+                            Manage digital assets, track subscription revenue, and monitor member downloads.
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -113,7 +117,7 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                             <div>
                                 <div className="font-display font-bold text-lg text-zinc-900">Add Product</div>
                                 <div className="text-xs text-zinc-600 mt-0.5">
-                                    Upload files, previews, pricing in INR, and publish
+                                    Upload assets, auto-detect sizes &amp; thumbnails, and publish
                                 </div>
                             </div>
                         </div>
@@ -156,20 +160,23 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                         </div>
                     </div>
 
-                    <div className="rounded-2xl bg-white border border-zinc-200 p-5 shadow-xs">
+                    <Link
+                        href="/admin/subscribers"
+                        className="rounded-2xl bg-white border border-zinc-200 hover:border-[#28A745] p-5 shadow-xs transition-colors"
+                    >
                         <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-                            <span>Products Sold</span>
+                            <span>Active Subscribers</span>
                             <span className="w-8 h-8 rounded-lg bg-emerald-50 text-[#28A745] flex items-center justify-center">
-                                <ShoppingBag className="w-4 h-4" />
+                                <Crown className="w-4 h-4" />
                             </span>
                         </div>
                         <div className="font-display font-extrabold text-2xl text-zinc-900 mt-2">
-                            {metrics.total_units_sold}
+                            {metrics.active_subscribers_count}
                         </div>
                         <div className="text-xs text-zinc-500 mt-1">
-                            {metrics.published_products_count} live of {metrics.total_products_count} products
+                            {formatInr(metrics.subscription_revenue_paise)} plan revenue
                         </div>
-                    </div>
+                    </Link>
 
                     <Link
                         href="/admin/users"
@@ -214,7 +221,9 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                         <div className="font-display font-extrabold text-2xl text-zinc-900 mt-2">
                             {metrics.total_downloads_count}
                         </div>
-                        <div className="text-xs text-zinc-500 mt-1">Authenticated deliveries</div>
+                        <div className="text-xs text-zinc-500 mt-1">
+                            {metrics.paid_subscription_downloads_count} plan • {metrics.free_downloads_count} free
+                        </div>
                     </div>
                 </div>
 
@@ -240,12 +249,14 @@ export default function Dashboard({ metrics, topProducts, recentOrders }: Dashbo
                                                 {p.title}
                                             </Link>
                                             <div className="text-xs text-zinc-500">
-                                                {p.category || 'Uncategorized'} • {formatInr(p.effective_price_paise)}
+                                                {p.category || 'Uncategorized'} •{' '}
+                                                {p.access_type === 'free' ? 'Free' : 'Subscription'} •{' '}
+                                                {p.file_size_formatted}
                                             </div>
                                         </div>
                                         <div className="text-right text-xs shrink-0">
-                                            <div className="font-semibold text-zinc-900">{p.sales_count} sales</div>
-                                            <div className="text-zinc-500">{p.download_count} downloads</div>
+                                            <div className="font-semibold text-zinc-900">{p.download_count} downloads</div>
+                                            <div className="text-zinc-500 capitalize">{p.status}</div>
                                         </div>
                                     </div>
                                 ))}

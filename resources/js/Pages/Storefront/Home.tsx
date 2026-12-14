@@ -29,7 +29,21 @@ import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
 import AudioTrackList from '@/Components/AudioTrackList';
 import { useCurrency } from '@/lib/currency';
+import { formatInr } from '@/lib/format';
 import type { BundleCardData, Category, ProductCardData } from '@/types';
+
+interface PlanCard {
+    id: number;
+    name: string;
+    slug: string;
+    description: string | null;
+    billing_price_paise: number;
+    billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
+    download_limit: number;
+    quota_reset_interval: string;
+    features: string[];
+    is_featured: boolean;
+}
 
 interface Props {
     categories: Category[];
@@ -37,6 +51,7 @@ interface Props {
     newArrivals: ProductCardData[];
     audioTracks?: ProductCardData[];
     featuredBundles: BundleCardData[];
+    plans?: PlanCard[];
     collections: {
         id: number;
         title: string;
@@ -48,24 +63,24 @@ interface Props {
 
 const faqs = [
     {
-        q: 'How do I receive my digital files after paying?',
-        a: 'Immediately after Razorpay confirms your INR payment, your files unlock in My Downloads and a confirmation email with a direct link is sent to your inbox.',
+        q: 'How do subscription download credits work?',
+        a: 'Each plan grants a clear download allowance per billing period (or unlimited downloads on Pro plans). Free assets never consume your paid credits.',
     },
     {
-        q: 'What if I close the payment tab before returning?',
-        a: 'Our server verifies Razorpay webhooks automatically. Even if your browser closes early, your order is marked paid and your downloads appear in My Downloads.',
+        q: 'What happens if I close the Razorpay window before returning?',
+        a: 'Our server verifies Razorpay webhooks automatically. Even if your browser closes early, your subscription activates automatically and appears in your Dashboard.',
     },
     {
         q: 'Can I use these assets for client work?',
-        a: 'Yes! Most templates, vector packs, and audio packs include a Commercial Licence. Every product page states its exact licence terms before you buy.',
+        a: 'Yes! Most templates, vector packs, video assets, and audio packs include a Commercial Licence. Every asset page states its exact licence terms before you download.',
     },
     {
-        q: 'Can I try a product before purchasing?',
-        a: 'Yes — we offer Free Samples so you can inspect layer quality, SVG structure, and download speed at ₹0 before buying paid packs or bundles.',
+        q: 'Can I try free assets before subscribing?',
+        a: 'Yes — browse our Free Assets filter anytime to inspect layer quality, file formats, and download speed with zero commitment.',
     },
     {
         q: 'What happens if my download link expires?',
-        a: 'Download links are signed for 30 minutes for security. Simply refresh your My Downloads page anytime to generate a fresh link.',
+        a: 'Download links are signed and time-limited for security. Click Download again on any asset or open your Dashboard anytime for a fresh link.',
     },
 ];
 
@@ -75,6 +90,7 @@ export default function Home({
     newArrivals,
     audioTracks = [],
     featuredBundles,
+    plans = [],
     collections,
 }: Props) {
     const { formatPrice } = useCurrency();
@@ -133,8 +149,8 @@ export default function Home({
                             </h1>
                             <p className="mt-4 text-sm sm:text-base text-zinc-600 max-w-xl leading-relaxed">
                                 Discover editable vector packs, PSD mockups, video templates, audio
-                                sample packs, presets, and creator e-books — priced in INR with
-                                instant digital delivery.
+                                packs, fonts, and website themes — unlocked with one simple
+                                creative subscription and instant delivery.
                             </p>
 
                             <form
@@ -160,8 +176,8 @@ export default function Home({
                                         Explore Assets
                                     </button>
                                     <Link
-                                        href="/explore?price=free"
-                                        title="Try Free Samples"
+                                        href="/explore?access=free"
+                                        title="Try Free Assets"
                                         className="p-3 rounded-xl bg-[#FFD600] hover:bg-yellow-400 text-zinc-900 font-bold transition-colors shrink-0"
                                     >
                                         <Sparkles className="w-5 h-5" />
@@ -219,7 +235,7 @@ export default function Home({
                                     </span>
                                     <div>
                                         <div className="font-display font-bold text-sm text-zinc-900">Instant Access</div>
-                                        <div className="text-[11px] text-zinc-500">INR Razorpay Checkout</div>
+                                        <div className="text-[11px] text-zinc-500">1-Click Plan Downloads</div>
                                     </div>
                                 </div>
 
@@ -250,9 +266,8 @@ export default function Home({
                     </div>
                     <div className="lg:col-span-7">
                         <p className="text-base text-zinc-600 max-w-2xl leading-relaxed">
-                            Every listing includes real visual or audio previews, exact file manifests,
-                            software compatibility, and secure INR checkout with lifetime access to your
-                            purchases.
+                            Every listing includes real visual, video, or audio previews, exact
+                            file sizes &amp; formats, software compatibility, and instant downloads.
                         </p>
                     </div>
                 </div>
@@ -276,11 +291,11 @@ export default function Home({
                             <Palette className="w-6 h-6" />
                         </div>
                         <h3 className="font-display font-bold text-lg text-zinc-900">
-                            Rich Previews Before Buying
+                            Rich Previews Before Downloading
                         </h3>
                         <p className="text-sm text-zinc-600 leading-relaxed">
-                            Inspect image galleries, listen to WAV audio samples, or try free starter
-                            packs before spending a rupee.
+                            Inspect image galleries, hover video previews, live website demos, and
+                            WAV audio samples before using a download credit.
                         </p>
                     </div>
 
@@ -289,11 +304,11 @@ export default function Home({
                             <ShieldCheck className="w-6 h-6" />
                         </div>
                         <h3 className="font-display font-bold text-lg text-zinc-900">
-                            Verified INR Checkout
+                            Flexible INR Subscriptions
                         </h3>
                         <p className="text-sm text-zinc-600 leading-relaxed">
-                            Pay cleanly in Indian Rupees via UPI, cards, or netbanking with instant
-                            downloadable receipts.
+                            Subscribe cleanly in Indian Rupees via UPI, cards, or netbanking with
+                            clear monthly download quotas and PDF invoices.
                         </p>
                     </div>
                 </div>
@@ -317,11 +332,11 @@ export default function Home({
                             <Layers className="w-6 h-6" />
                         </div>
                         <h3 className="font-display font-bold text-lg text-zinc-900">
-                            Curated Multi-Pack Bundles
+                            All-Access Creative Library
                         </h3>
                         <p className="text-sm text-zinc-600 leading-relaxed">
-                            Save big on creator launch bundles that transparently show every single
-                            product included inside.
+                            Download photos, vectors, video templates, fonts, 3D models, and UI kits
+                            all from a single active membership.
                         </p>
                     </div>
                 </div>
@@ -382,16 +397,16 @@ export default function Home({
                         </h2>
                         <p className="text-base text-zinc-600 leading-relaxed">
                             Built for creative teams, solo freelancers, and content creators who want
-                            production-ready assets without subscription lock-in.
+                            production-ready assets with simple, predictable subscription credits.
                         </p>
 
                         <div className="space-y-3 pt-2">
                             {[
                                 'Brand designers & agencies needing editable SVG, AI, and PSD mockups',
-                                'YouTubers & editors looking for crisp thumbnails, carousels, and WAV SFX',
-                                'Social media managers launching campaigns faster with reusable kits',
-                                'Indie creators & educators reading practical playbooks and guides',
-                                'Anyone wanting transparent INR pricing with no recurring subscriptions',
+                                'YouTubers & editors looking for crisp thumbnails, motion graphics, and WAV SFX',
+                                'Web developers & UI designers shipping faster with live-preview templates',
+                                'Indie creators downloading free starter assets without spending a rupee',
+                                'Anyone wanting transparent INR membership plans with clear monthly credits',
                             ].map((item, idx) => (
                                 <div
                                     key={idx}
@@ -544,213 +559,148 @@ export default function Home({
                 </section>
             )}
 
-            {/* 6. Packages & Bundles (Envato-Style Clean INR Pricing Section, No AI/Credit Clutter) */}
+            {/* 6. Subscription Plans Section */}
             <section className="bg-[#FAF6F0] border-y border-zinc-200/70 py-16 my-6">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                     <div className="text-center max-w-2xl mx-auto mb-12">
                         <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-zinc-900 leading-tight">
-                            Choose your creative asset package
+                            Choose your creative membership plan
                         </h2>
                         <p className="text-base text-zinc-600 mt-2.5">
-                            Transparent one-time INR pricing with instant downloads — no subscriptions or
-                            hidden fees.
+                            Transparent INR subscription plans with instant downloads — plus free
+                            assets available to everyone.
                         </p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
-                        {/* Card 1: Free Starter */}
-                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
-                            <div>
-                                <h3 className="font-display font-bold text-xl text-zinc-900">Starter</h3>
-                                <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                    Try Oltag Digital quality before buying any paid pack.
-                                </p>
+                    {plans.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch">
+                            {plans.map((plan) => (
+                                <div
+                                    key={plan.id}
+                                    className={`relative rounded-2xl bg-white p-6 flex flex-col justify-between ${
+                                        plan.is_featured
+                                            ? 'border-2 border-[#28A745] shadow-lg shadow-emerald-900/5'
+                                            : 'border border-zinc-200'
+                                    }`}
+                                >
+                                    {plan.is_featured && (
+                                        <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#28A745] text-white text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                                            Most Popular
+                                        </span>
+                                    )}
+                                    <div>
+                                        <h3 className="font-display font-bold text-xl text-zinc-900">
+                                            {plan.name}
+                                        </h3>
+                                        {plan.description && (
+                                            <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
+                                                {plan.description}
+                                            </p>
+                                        )}
 
-                                <div className="mt-5">
-                                    <div className="text-[11px] text-zinc-500">One-time</div>
-                                    <div className="font-display font-extrabold text-3xl text-zinc-900 mt-0.5">
-                                        {formatPrice(0)} <span className="text-xs font-normal text-zinc-500">/ starter</span>
+                                        <div className="mt-5">
+                                            <div className="font-display font-extrabold text-3xl text-zinc-900">
+                                                {formatInr(plan.billing_price_paise)}{' '}
+                                                <span className="text-xs font-normal text-zinc-500">
+                                                    / {plan.billing_interval}
+                                                </span>
+                                            </div>
+                                            <div className="text-xs font-semibold text-[#28A745] mt-1">
+                                                {plan.download_limit === 0
+                                                    ? 'Unlimited downloads'
+                                                    : `${plan.download_limit} downloads / ${plan.quota_reset_interval}`}
+                                            </div>
+                                        </div>
+
+                                        <Link
+                                            href="/pricing"
+                                            className={`mt-5 block w-full py-2.5 rounded-lg text-center text-sm font-semibold text-white transition-colors ${
+                                                plan.is_featured
+                                                    ? 'bg-[#28A745] hover:bg-[#218838]'
+                                                    : 'bg-zinc-900 hover:bg-zinc-800'
+                                            }`}
+                                        >
+                                            {plan.billing_price_paise === 0
+                                                ? 'Start Free Plan'
+                                                : `Choose ${plan.name}`}
+                                        </Link>
+
+                                        <ul className="mt-6 space-y-2.5 text-xs text-zinc-700">
+                                            {(plan.features || []).map((feat, fIdx) => (
+                                                <li key={fIdx} className="flex items-start gap-2">
+                                                    <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
+                                                    <span>{feat}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
                                     </div>
                                 </div>
-
-                                <Link
-                                    href="/explore?price=free"
-                                    className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
-                                >
-                                    Download Free
-                                </Link>
-
-                                <ul className="mt-6 space-y-3 text-xs text-zinc-700">
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Free SVG &amp; UI badge starter files</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Instant access in My Downloads</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Commercial usage included</span>
-                                    </li>
-                                </ul>
-                            </div>
+                            ))}
                         </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch">
+                            <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
+                                <div>
+                                    <h3 className="font-display font-bold text-xl text-zinc-900">Free Assets</h3>
+                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
+                                        Download free starter templates, badges, and audio samples anytime.
+                                    </p>
+                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
+                                        {formatPrice(0)} <span className="text-xs font-normal text-zinc-500">/ forever</span>
+                                    </div>
+                                    <Link
+                                        href="/explore?access=free"
+                                        className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
+                                    >
+                                        Browse Free Assets
+                                    </Link>
+                                </div>
+                            </div>
 
-                        {/* Card 2: MOST POPULAR — Featured Bundle */}
-                        {featuredBundles[0] ? (
                             <div className="relative rounded-2xl bg-white border-2 border-[#28A745] p-6 flex flex-col justify-between shadow-lg shadow-emerald-900/5">
                                 <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#28A745] text-white text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
-                                    Most Popular
+                                    All-Access Membership
                                 </span>
                                 <div>
                                     <h3 className="font-display font-bold text-xl text-zinc-900">
-                                        {featuredBundles[0].title}
+                                        Creator Subscriptions
                                     </h3>
-                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px] line-clamp-2">
-                                        {featuredBundles[0].short_description}
+                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
+                                        Unlock the full library of video, template, audio, font &amp; 3D assets.
                                     </p>
-
-                                    <div className="mt-5">
-                                        <div className="text-[11px] text-zinc-500">Bundle price</div>
-                                        <div className="flex items-baseline gap-2 mt-0.5">
-                                            <span className="font-display font-extrabold text-3xl text-zinc-900">
-                                                {formatPrice(featuredBundles[0].effective_price_paise)}
-                                            </span>
-                                            {featuredBundles[0].combined_value_paise >
-                                                featuredBundles[0].effective_price_paise && (
-                                                <span className="text-xs text-zinc-400 line-through">
-                                                    {formatPrice(featuredBundles[0].combined_value_paise)}
-                                                </span>
-                                            )}
-                                        </div>
+                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
+                                        Plans in INR
                                     </div>
-
                                     <Link
-                                        href={`/bundles/${featuredBundles[0].slug}`}
+                                        href="/pricing"
                                         className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
                                     >
-                                        Get Bundle
+                                        View Pricing Plans
                                     </Link>
-
-                                    <ul className="mt-6 space-y-3 text-xs text-zinc-700">
-                                        {featuredBundles[0].included_products.map((item) => (
-                                            <li key={item.id} className="flex items-start gap-2">
-                                                <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                                <span>
-                                                    {item.title}{' '}
-                                                    <span className="text-zinc-500">({item.file_format})</span>
-                                                </span>
-                                            </li>
-                                        ))}
-                                        <li className="flex items-start gap-2">
-                                            <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                            <span>Commercial licence for client projects</span>
-                                        </li>
-                                        <li className="flex items-start gap-2">
-                                            <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                            <span>Lifetime re-downloads &amp; updates</span>
-                                        </li>
-                                    </ul>
                                 </div>
                             </div>
-                        ) : null}
 
-                        {/* Card 3: Individual Pro Packs */}
-                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
-                            <div>
-                                <div className="flex items-center gap-2">
+                            <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
+                                <div>
                                     <h3 className="font-display font-bold text-xl text-zinc-900">
-                                        Single Packs
+                                        Agency &amp; Teams
                                     </h3>
-                                    <span className="px-2 py-0.5 rounded bg-zinc-900 text-white text-[10px] font-bold uppercase">
-                                        Flexible
-                                    </span>
-                                </div>
-                                <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                    Buy only the exact vector, audio, PSD, or e-book pack you need.
-                                </p>
-
-                                <div className="mt-5">
-                                    <div className="text-[11px] text-zinc-500">Starting from</div>
-                                    <div className="font-display font-extrabold text-3xl text-zinc-900 mt-0.5">
-                                        {formatPrice(29900)} <span className="text-xs font-normal text-zinc-500">/ pack</span>
-                                    </div>
-                                </div>
-
-                                <Link
-                                    href="/explore"
-                                    className="mt-5 block w-full py-2.5 rounded-lg bg-[#28A745] hover:bg-[#218838] text-center text-sm font-semibold text-white transition-colors"
-                                >
-                                    Browse Packs
-                                </Link>
-
-                                <ul className="mt-6 space-y-3 text-xs text-zinc-700">
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Editable SVG, PSD, WAV &amp; PDF files</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Use coupon OLTAG20 for 20% off</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Verified Razorpay UPI &amp; Card checkout</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Instant INR receipt &amp; download link</span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-
-                        {/* Card 4: Agency / Custom Licensing */}
-                        <div className="rounded-2xl bg-white border border-zinc-200 p-6 flex flex-col justify-between">
-                            <div>
-                                <h3 className="font-display font-bold text-xl text-zinc-900">
-                                    Agency &amp; Teams
-                                </h3>
-                                <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
-                                    For studios, agencies, and teams needing extended commercial rights.
-                                </p>
-
-                                <div className="mt-5">
-                                    <div className="text-[11px] text-zinc-500">Custom quote</div>
-                                    <div className="font-display font-extrabold text-3xl text-zinc-900 mt-0.5">
+                                    <p className="text-xs text-zinc-600 mt-1.5 min-h-[32px]">
+                                        For studios, agencies, and teams needing extended commercial rights.
+                                    </p>
+                                    <div className="mt-5 font-display font-extrabold text-3xl text-zinc-900">
                                         Let’s Talk
                                     </div>
+                                    <Link
+                                        href="/support"
+                                        className="mt-5 block w-full py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-center text-sm font-semibold text-white transition-colors"
+                                    >
+                                        Contact Support
+                                    </Link>
                                 </div>
-
-                                <Link
-                                    href="/support"
-                                    className="mt-5 block w-full py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-center text-sm font-semibold text-white transition-colors"
-                                >
-                                    Contact Support
-                                </Link>
-
-                                <ul className="mt-6 space-y-3 text-xs text-zinc-700">
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Extended multi-client commercial licence</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Bulk bundle discounts in INR</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Custom team invoicing &amp; receipts</span>
-                                    </li>
-                                    <li className="flex items-start gap-2">
-                                        <CheckCircle2 className="w-4 h-4 text-[#28A745] shrink-0 mt-0.5" />
-                                        <span>Priority email &amp; WhatsApp support</span>
-                                    </li>
-                                </ul>
                             </div>
                         </div>
-                    </div>
+                    )}
                 </div>
             </section>
 
@@ -942,10 +892,10 @@ export default function Home({
                     <div className="lg:col-span-7 space-y-5">
                         <div>
                             <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-zinc-900">
-                                About Buying from Oltag Digital
+                                About Subscribing to Oltag Digital
                             </h2>
                             <p className="text-sm text-zinc-600 mt-1">
-                                Quick answers on instant delivery, Razorpay INR payments, and commercial licences.
+                                Quick answers on download quotas, Razorpay INR plans, and commercial licences.
                             </p>
                         </div>
 

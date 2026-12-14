@@ -163,7 +163,8 @@ export default function AudioTrackList({ tracks }: Props) {
             return;
         }
 
-        if (!auth.user) {
+        const isFreeTrack = track.is_free || track.access_type === 'free';
+        if (!isFreeTrack && !auth.user) {
             router.visit(`/login?redirect=${encodeURIComponent(`/products/${track.slug}`)}`);
             return;
         }
@@ -172,29 +173,36 @@ export default function AudioTrackList({ tracks }: Props) {
         try {
             const csrfToken =
                 (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
-            const res = await fetch(`/products/${track.id}/claim-free`, {
+            const res = await fetch(`/products/${track.id}/download`, {
                 method: 'POST',
                 headers: {
+                    'Content-Type': 'application/json',
                     Accept: 'application/json',
                     'X-CSRF-TOKEN': csrfToken,
                 },
+                body: JSON.stringify({}),
             });
 
             if (res.status === 401) {
                 router.visit(`/login?redirect=${encodeURIComponent(`/products/${track.slug}`)}`);
                 return;
             }
+            if (res.status === 403) {
+                router.visit('/pricing');
+                return;
+            }
 
             const json = await res.json();
-            const firstUrl = json?.files?.[0]?.download_url;
+            const firstUrl = json?.download_url;
             if (res.ok && firstUrl) {
                 setDirectUrls((prev) => ({ ...prev, [track.id]: firstUrl }));
                 const a = document.createElement('a');
                 a.href = firstUrl;
-                a.download = json?.files?.[0]?.display_name || '';
+                a.download = '';
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
+                setTimeout(() => router.reload({ only: ['subscriptionQuota'] }), 1200);
             } else {
                 router.visit(`/products/${track.slug}`);
             }
@@ -325,8 +333,14 @@ export default function AudioTrackList({ tracks }: Props) {
                                 )}
                             </div>
 
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold shrink-0 bg-emerald-50 text-[#28A745]">
-                                Free
+                            <span
+                                className={`px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${
+                                    track.is_free || track.access_type === 'free'
+                                        ? 'bg-emerald-50 text-[#28A745]'
+                                        : 'bg-zinc-900 text-white'
+                                }`}
+                            >
+                                {track.is_free || track.access_type === 'free' ? 'Free' : 'Plan'}
                             </span>
 
                             <div className="flex items-center gap-1.5">

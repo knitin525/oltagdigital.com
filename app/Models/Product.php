@@ -71,6 +71,26 @@ class Product extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::creating(function (Product $product): void {
+            $attributes = $product->getAttributes();
+            if (! array_key_exists('access_type', $attributes) || $attributes['access_type'] === null || $attributes['access_type'] === '') {
+                $product->access_type = $product->is_free ? 'free' : 'subscription';
+            } else {
+                $product->is_free = $product->access_type === 'free';
+            }
+        });
+
+        static::updating(function (Product $product): void {
+            if ($product->isDirty('access_type') && ! $product->isDirty('is_free')) {
+                $product->is_free = $product->access_type === 'free';
+            } elseif ($product->isDirty('is_free') && ! $product->isDirty('access_type')) {
+                $product->access_type = $product->is_free ? 'free' : 'subscription';
+            }
+        });
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

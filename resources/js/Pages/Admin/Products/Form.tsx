@@ -88,7 +88,11 @@ interface Props {
     googleDriveFolders: DriveFolder[];
 }
 
-export default function ProductForm({
+export default function ProductForm(props: Props) {
+    return <ProductFormInner key={props.product?.id ?? 'new'} {...props} />;
+}
+
+function ProductFormInner({
     product,
     categories,
     assetSchema,
@@ -100,8 +104,9 @@ export default function ProductForm({
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [showManualThumb, setShowManualThumb] = useState(false);
     const [showDrivePicker, setShowDrivePicker] = useState(false);
+    const [fileInputKey, setFileInputKey] = useState(0);
 
-    const { data, setData, post, processing, errors } = useForm<{
+    const { data, setData, transform, post, processing, errors } = useForm<{
         title: string;
         slug: string;
         category_id: string;
@@ -210,18 +215,27 @@ export default function ProductForm({
     const submitWithStatus = (overrideStatus?: string) => {
         const payloadStatus = overrideStatus ?? data.status;
         const url = isEdit ? `/admin/products/${product!.id}` : '/admin/products';
-        router.post(
-            url,
-            {
-                ...data,
-                status: payloadStatus,
-                ...(isEdit ? { _method: 'PUT' } : {}),
+        transform((current) => ({
+            ...current,
+            status: payloadStatus,
+            ...(isEdit ? { _method: 'PUT' } : {}),
+        }));
+        post(url, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                setData((prev) => ({
+                    ...prev,
+                    thumbnail: null,
+                    preview_files: [],
+                    download_files: [],
+                    replace_existing_files: false,
+                    google_drive_file_input: '',
+                    google_drive_file_name: '',
+                }));
+                setFileInputKey((k) => k + 1);
             },
-            {
-                forceFormData: true,
-                preserveScroll: true,
-            }
-        );
+        });
     };
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -361,6 +375,7 @@ export default function ProductForm({
                                 File size and format are automatically detected on upload
                             </span>
                             <input
+                                key={`download-${fileInputKey}`}
                                 type="file"
                                 multiple
                                 className="hidden"
@@ -543,6 +558,7 @@ export default function ProductForm({
                         {(showManualThumb || !currentSchema?.auto_thumbnail) && (
                             <div className="pt-2">
                                 <input
+                                    key={`thumb-${fileInputKey}`}
                                     type="file"
                                     accept="image/jpeg,image/png,image/webp"
                                     onChange={(e) =>
@@ -735,6 +751,7 @@ export default function ProductForm({
                                         Additional Preview Media (Images / Audio / Video)
                                     </label>
                                     <input
+                                        key={`preview-${fileInputKey}`}
                                         type="file"
                                         multiple
                                         accept="image/*,audio/*,video/*"

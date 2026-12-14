@@ -9,6 +9,7 @@ use App\Models\HomepageCollection;
 use App\Models\Product;
 use App\Models\ProductFile;
 use App\Models\SiteSetting;
+use App\Models\SubscriptionPlan;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
@@ -47,6 +48,7 @@ class DemoCatalogSeeder extends Seeder
                 'short_description' => '48 crisp, editable geometric shapes, badges, and brand marks in SVG & EPS.',
                 'full_description' => "Built for modern brand identities, pitch decks, and landing pages.\n\nIncludes 48 layered vector shapes with clean anchor points, ready to recolor in Illustrator, Figma, or Affinity Designer.",
                 'product_type' => 'vector',
+                'asset_type' => 'vector',
                 'file_format' => 'SVG, EPS',
                 'compatible_software' => ['Adobe Illustrator', 'Figma', 'Affinity Designer'],
                 'software_requirements' => 'Works in Figma, Adobe Illustrator CC+, or any SVG-compatible editor.',
@@ -82,8 +84,9 @@ class DemoCatalogSeeder extends Seeder
                 'category_id' => $catMap['design-templates']->id,
                 'title' => 'Instagram Carousel PSD & Figma Kit',
                 'short_description' => '20 high-converting editorial carousel templates for creators and agencies.',
-                'full_description' => "Swipe-ready carousel templates designed for crisp typography and fast brand customization.",
+                'full_description' => 'Swipe-ready carousel templates designed for crisp typography and fast brand customization.',
                 'product_type' => 'psd',
+                'asset_type' => 'graphic_template',
                 'file_format' => 'PSD, FIG, SVG',
                 'compatible_software' => ['Adobe Photoshop', 'Figma'],
                 'software_requirements' => 'Adobe Photoshop CC 2020+ or free Figma account.',
@@ -108,7 +111,7 @@ class DemoCatalogSeeder extends Seeder
         // 3. YouTube Thumbnail & Story Kit (used in Bundle)
         $socialThumb2 = $this->createPngCover('previews/demo/youtube-thumbs.png', 'YouTube Thumbnail & Story Kit', '15 High-CTR PSD & PNG Layouts', [225, 29, 72], [24, 24, 27]);
         $socialZip2 = $this->createZipArchive('downloads/demo/youtube-thumbnail-kit.zip', [
-            'thumbnail-guide.txt' => "15 YouTube Thumbnail Templates (1280x720) + 10 Story Frames (1080x1920)",
+            'thumbnail-guide.txt' => '15 YouTube Thumbnail Templates (1280x720) + 10 Story Frames (1080x1920)',
         ]);
         $socialProduct2 = Product::updateOrCreate(
             ['slug' => 'youtube-thumbnail-story-templates'],
@@ -116,8 +119,9 @@ class DemoCatalogSeeder extends Seeder
                 'category_id' => $catMap['design-templates']->id,
                 'title' => 'YouTube Thumbnail & Story Templates',
                 'short_description' => '15 bold YouTube thumbnail layouts and 10 matching vertical story frames.',
-                'full_description' => "Stand out in crowded feeds with layered headline treatments, glow accents, and cutout frames.",
+                'full_description' => 'Stand out in crowded feeds with layered headline treatments, glow accents, and cutout frames.',
                 'product_type' => 'design_template',
+                'asset_type' => 'graphic_template',
                 'file_format' => 'PSD, PNG',
                 'compatible_software' => ['Adobe Photoshop', 'Canva', 'Figma'],
                 'software_requirements' => 'Adobe Photoshop CC+ or PNG overlays in Canva.',
@@ -173,6 +177,7 @@ class DemoCatalogSeeder extends Seeder
                 'short_description' => 'Step-by-step guide to packaging, pricing in INR, and launching digital downloads.',
                 'full_description' => "Learn how to turn your design templates, presets, and knowledge into repeatable digital products.\n\nCovers INR pricing psychology, licensing clarity, and launch checklists.",
                 'product_type' => 'ebook',
+                'asset_type' => 'other',
                 'file_format' => 'PDF',
                 'compatible_software' => ['Any PDF Reader', 'Apple Books', 'Kindle'],
                 'software_requirements' => 'Readable on any phone, tablet, or desktop PDF reader.',
@@ -209,6 +214,7 @@ class DemoCatalogSeeder extends Seeder
                 'short_description' => 'Warm chord loops, risers, and subtle foley transitions in 24-bit WAV.',
                 'full_description' => "Designed for YouTube storytelling, product reels, and podcasts.\n\nListen to the live audio preview above before purchasing.",
                 'product_type' => 'audio_pack',
+                'asset_type' => 'music',
                 'file_format' => 'WAV',
                 'compatible_software' => ['Adobe Premiere Pro', 'Ableton Live', 'Final Cut Pro', 'DaVinci Resolve'],
                 'software_requirements' => 'Standard 44.1kHz WAV — works in every video editor and DAW.',
@@ -245,6 +251,7 @@ class DemoCatalogSeeder extends Seeder
                 'short_description' => 'Try Oltag Digital quality for free with 10 crisp SVG UI badges.',
                 'full_description' => 'A free starter pack so you can test our vector quality and instant download flow before purchasing.',
                 'product_type' => 'vector',
+                'asset_type' => 'vector',
                 'file_format' => 'SVG',
                 'compatible_software' => ['Figma', 'Adobe Illustrator'],
                 'software_requirements' => 'Any vector editor or browser.',
@@ -302,7 +309,47 @@ class DemoCatalogSeeder extends Seeder
         SiteSetting::setValue('support_phone', '+91 98765 43210');
         SiteSetting::setValue('support_whatsapp', '+91 98765 43210');
         SiteSetting::setValue('support_hours', 'Mon–Sat, 10:00 AM – 7:00 PM IST');
-        SiteSetting::setValue('announcement_text', 'Launch Offer: Use code OLTAG20 for 20% off all design packs & bundles');
+        SiteSetting::setValue('announcement_text', 'All-access digital creative plans — download templates, videos, vectors, audio & more!');
+
+        // Default Subscription Plans
+        SubscriptionPlan::updateOrCreate(['slug' => 'free-starter'], [
+            'name' => 'Free Starter',
+            'description' => 'Explore free assets and test instant downloads.',
+            'billing_price_paise' => 0,
+            'billing_interval' => 'free',
+            'download_limit' => 5,
+            'quota_reset_interval' => 'monthly',
+            'features' => ['Access to all free assets', '5 monthly starter downloads', 'Commercial licence on free packs'],
+            'status' => 'active',
+            'is_featured' => false,
+            'sort_order' => 1,
+        ]);
+
+        SubscriptionPlan::updateOrCreate(['slug' => 'creator-monthly'], [
+            'name' => 'Creator Monthly',
+            'description' => 'Best for freelance designers, video editors, and creators.',
+            'billing_price_paise' => 49900,
+            'billing_interval' => 'monthly',
+            'download_limit' => 50,
+            'quota_reset_interval' => 'monthly',
+            'features' => ['All premium templates, video & audio', '50 downloads per month', 'Commercial client licence', 'Instant Razorpay activation'],
+            'status' => 'active',
+            'is_featured' => true,
+            'sort_order' => 2,
+        ]);
+
+        SubscriptionPlan::updateOrCreate(['slug' => 'pro-annual'], [
+            'name' => 'Pro Annual',
+            'description' => 'Unlimited downloads for studios, agencies, and teams.',
+            'billing_price_paise' => 399900,
+            'billing_interval' => 'yearly',
+            'download_limit' => 0,
+            'quota_reset_interval' => 'yearly',
+            'features' => ['Unlimited downloads across all categories', 'Extended commercial rights', 'Priority support & PDF invoices'],
+            'status' => 'active',
+            'is_featured' => false,
+            'sort_order' => 3,
+        ]);
     }
 
     private function attachSingleFile(Product $product, string $displayName, string $storagePath, string $mime): void
@@ -320,6 +367,7 @@ class DemoCatalogSeeder extends Seeder
                 'sort_order' => 0,
             ]
         );
+        $product->syncFileSizeCache();
     }
 
     private function createPngCover(string $relativePath, string $title, string $subtitle, array $accentRgb, array $bgRgb): string
@@ -358,7 +406,7 @@ class DemoCatalogSeeder extends Seeder
             mkdir($dir, 0775, true);
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($fullPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         foreach ($files as $name => $content) {
             $zip->addFromString($name, $content);

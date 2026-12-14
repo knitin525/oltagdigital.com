@@ -40,11 +40,12 @@ export function setSavedCurrency(code: CurrencyCode): void {
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: code }));
 }
 
-export function formatConvertedPrice(paise: number, currencyCode: CurrencyCode = 'INR'): string {
-    if (paise <= 0) return 'Free';
+export function formatConvertedPrice(paise?: number | null, currencyCode: CurrencyCode = 'INR'): string {
+    const value = Number(paise);
+    if (!Number.isFinite(value) || value <= 0) return 'Free';
 
     const opt = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
-    const inrAmount = paise / 100;
+    const inrAmount = value / 100;
     const converted = inrAmount * opt.rateFromInr;
 
     if (opt.code === 'INR') {
@@ -89,7 +90,7 @@ export function useCurrency() {
         setCurrencyState(code);
     };
 
-    const formatPrice = (paise: number) => formatConvertedPrice(paise, currency);
+    const formatPrice = (paise?: number | null) => formatConvertedPrice(paise, currency);
 
     return { currency, changeCurrency, formatPrice };
 }

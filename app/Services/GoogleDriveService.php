@@ -299,9 +299,33 @@ class GoogleDriveService
             }
         }
 
-        $typeMap = [
-            'audio_pack' => 'Music',
+        $assetTypeMap = [
+            'music' => 'Music',
+            'sound_effect' => 'Music',
+            'video_footage' => 'Video',
             'video_template' => 'Video',
+            'motion_graphics' => 'Video',
+            'vector' => 'Vector Graphics',
+            'graphic_template' => 'Design Templates',
+            'mockup' => 'Design Templates',
+            'photoshop_action' => 'Design Templates',
+            'lightroom_preset' => 'Design Templates',
+            'website_template' => 'Website Templates',
+            'ui_kit' => 'Website Templates',
+            '3d_model' => '3D Models',
+            'font' => 'Fonts',
+            'photo' => 'Photos',
+            'illustration' => 'Illustrations',
+            'presentation' => 'Presentations',
+        ];
+
+        $productTypeMap = [
+            'audio_pack' => 'Music',
+            'audio' => 'Music',
+            'sound_effect' => 'Music',
+            'video_template' => 'Video',
+            'video_footage' => 'Video',
+            'motion_graphics' => 'Video',
             'preset' => 'Video',
             'design_template' => 'Design Templates',
             'psd' => 'Design Templates',
@@ -310,8 +334,14 @@ class GoogleDriveService
         ];
 
         $productType = strtolower(trim((string) $product->product_type));
-        if (isset($typeMap[$productType])) {
-            return $typeMap[$productType];
+        $assetType = strtolower(trim((string) $product->asset_type));
+
+        if ($assetType !== '' && $assetType !== 'other' && isset($assetTypeMap[$assetType])) {
+            return $assetTypeMap[$assetType];
+        }
+
+        if (isset($productTypeMap[$productType])) {
+            return $productTypeMap[$productType];
         }
 
         $product->loadMissing('category');

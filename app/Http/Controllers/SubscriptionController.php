@@ -64,27 +64,39 @@ class SubscriptionController extends Controller
             ]);
         }
 
-        $order = Order::create([
-            'order_number' => 'SUB-'.now()->format('Ymd').'-'.Str::upper(Str::random(6)),
-            'order_type' => 'subscription',
-            'subscription_plan_id' => $plan->id,
-            'user_id' => $user->id,
-            'customer_name' => $user->name,
-            'customer_email' => $user->email,
-            'customer_phone' => $user->phone,
-            'subtotal_paise' => $plan->billing_price_paise,
-            'discount_paise' => 0,
-            'total_paise' => $plan->billing_price_paise,
-            'currency' => 'INR',
-            'status' => 'pending',
-            'payment_provider' => $razorpay->isLiveConfigured() ? 'razorpay' : 'simulator',
-            'metadata' => [
-                'plan_id' => $plan->id,
-                'plan_name' => $plan->name,
-                'billing_interval' => $plan->billing_interval,
-                'download_limit' => $plan->download_limit,
-            ],
-        ]);
+        $order = DB::transaction(function () use ($plan, $user, $razorpay) {
+            $order = Order::create([
+                'order_number' => 'SUB-'.now()->format('Ymd').'-'.Str::upper(Str::random(6)),
+                'order_type' => 'subscription',
+                'subscription_plan_id' => $plan->id,
+                'user_id' => $user->id,
+                'customer_name' => $user->name,
+                'customer_email' => $user->email,
+                'customer_phone' => $user->phone,
+                'subtotal_paise' => $plan->billing_price_paise,
+                'discount_paise' => 0,
+                'total_paise' => $plan->billing_price_paise,
+                'currency' => 'INR',
+                'status' => 'pending',
+                'payment_provider' => $razorpay->isLiveConfigured() ? 'razorpay' : 'simulator',
+                'metadata' => [
+                    'plan_id' => $plan->id,
+                    'plan_name' => $plan->name,
+                    'billing_interval' => $plan->billing_interval,
+                    'download_limit' => $plan->download_limit,
+                ],
+            ]);
+
+            $order->items()->create([
+                'item_type' => 'subscription',
+                'item_id' => $plan->id,
+                'title_snapshot' => "{$plan->name} Subscription ({$plan->billing_interval})",
+                'unit_price_paise' => $plan->billing_price_paise,
+                'license_type_snapshot' => 'subscription',
+            ]);
+
+            return $order;
+        });
 
         $gateway = $razorpay->createGatewayOrder($order);
         $order->update([

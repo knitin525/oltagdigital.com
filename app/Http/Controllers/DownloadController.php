@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductFile;
 use App\Services\GoogleDriveService;
 use App\Services\SubscriptionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -23,7 +24,7 @@ class DownloadController extends Controller
         Request $request,
         Product $product,
         SubscriptionService $subscriptions
-    ): RedirectResponse|\Illuminate\Http\JsonResponse {
+    ): RedirectResponse|JsonResponse {
         if (! $product->isLiveOnStorefront() && ! ($request->user()?->isAdmin())) {
             abort(404, 'Product is not available.');
         }
@@ -149,6 +150,40 @@ class DownloadController extends Controller
             $product->increment('download_count');
         }
 
+        return $this->streamPreparedFile($file, $delivery);
+    }
+
+    public function downloadFreeAudio(
+        Request $request,
+        Product $product,
+        ProductFile $file,
+        GoogleDriveService $drive,
+        SubscriptionService $subscriptions
+    ): StreamedResponse|Response {
+        if (! $request->hasValidSignature()) {
+            abort(403, 'Download link has expired or is invalid. Please refresh the page for a new link.');
+        }
+
+        if ($file->product_id !== $product->id || ! $file->is_active) {
+            abort(404, 'File not found.');
+        }
+
+        $isAudio = in_array($product->asset_type, ['music', 'sound_effect'], true)
+            || in_array($product->product_type, ['audio', 'audio_pack', 'sound_effect'], true)
+            || $product->preview_type === 'audio';
+
+        if (! $product->isLiveOnStorefront() || ! $product->isFreeAccess() || ! $isAudio) {
+            abort(403, 'This audio file requires an active subscription.');
+        }
+
+        return $this->download($request, $product, $file, $drive, $subscriptions);
+    }
+
+    /**
+     * @param  array{driver: string, stream?: mixed}  $delivery
+     */
+    private function streamPreparedFile(ProductFile $file, array $delivery): StreamedResponse|Response
+    {
         if ($delivery['driver'] === 'google_drive') {
             $stream = $delivery['stream'];
             $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', $file->original_name) ?: 'download';

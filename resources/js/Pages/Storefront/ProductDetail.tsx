@@ -56,6 +56,7 @@ interface ProductDetailData {
     thumbnail_url: string | null;
     preview_type: string;
     video_preview: VideoPreviewData | null;
+    live_preview_url?: string | null;
     preview_media: PreviewMediaItem[];
     status: string;
     version: string;
@@ -103,9 +104,10 @@ export default function ProductDetail({
     ];
     const audioPreviews = product.preview_media.filter((m) => m.type === 'audio');
     const livePreviewUrl =
-        typeof product.metadata?.live_preview_url === 'string' && product.metadata.live_preview_url
+        product.live_preview_url ||
+        (typeof product.metadata?.live_preview_url === 'string' && product.metadata.live_preview_url
             ? product.metadata.live_preview_url
-            : null;
+            : null);
 
     const handleDownload = async (fileId?: number) => {
         setDownloadError(null);

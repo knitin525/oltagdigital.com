@@ -84,7 +84,7 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                 <div className="max-w-7xl mx-auto relative flex items-center justify-between sm:justify-center gap-3">
                     <div className="truncate font-medium text-left sm:text-center sm:px-24">
                         {support?.announcement_text ||
-                            'Launch Offer: Use code OLTAG20 for 20% off all design packs & bundles'}
+                            'All-access digital creative plans — download templates, videos, vectors, audio & more!'}
                     </div>
 
                     <div ref={currencyRef} className="relative sm:absolute sm:right-0 shrink-0">
@@ -318,8 +318,8 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             <Link href="/categories" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Categories
                             </Link>
-                            <Link href="/bundles" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
-                                Bundles
+                            <Link href="/pricing" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
+                                Pricing
                             </Link>
                             <Link href="/support" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Support
@@ -412,8 +412,8 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             </Link>
                             <p className="text-sm sm:text-base text-zinc-400 max-w-md leading-relaxed">
                                 Premium downloadable design templates, PSD mockups, editable vectors,
-                                video templates, audio packs, presets, and e-books — priced in INR
-                                with instant digital delivery.
+                                video templates, audio packs, fonts, and website themes — unlocked with
+                                flexible subscription plans and instant delivery.
                             </p>
                             <div className="flex flex-wrap items-center gap-2.5 pt-1">
                                 <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-zinc-200">
@@ -439,13 +439,13 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                                     </Link>
                                 </li>
                                 <li>
-                                    <Link href="/bundles" className="hover:text-[#4ADE80] transition-colors">
-                                        Value Bundles
+                                    <Link href="/pricing" className="hover:text-[#4ADE80] transition-colors">
+                                        Subscription Plans
                                     </Link>
                                 </li>
                                 <li>
-                                    <Link href="/explore?price=free" className="hover:text-[#4ADE80] transition-colors">
-                                        Free Samples
+                                    <Link href="/explore?access=free" className="hover:text-[#4ADE80] transition-colors">
+                                        Free Assets
                                     </Link>
                                 </li>
                                 <li>

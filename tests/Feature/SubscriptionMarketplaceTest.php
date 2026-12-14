@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
-use App\Models\DownloadLog;
 use App\Models\Product;
 use App\Models\ProductFile;
 use App\Models\Subscription;
@@ -22,7 +21,9 @@ class SubscriptionMarketplaceTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer;
+
     private Category $category;
 
     protected function setUp(): void
@@ -281,5 +282,41 @@ class SubscriptionMarketplaceTest extends TestCase
         $this->assertTrue($quota['has_active_subscription']);
         $this->assertEquals('Pro Plan', $quota['plan']['name']);
         $this->assertEquals(50, $quota['downloads_remaining']);
+
+        // Subscription order includes OrderItem snapshot for dashboard/receipt/PDF
+        $this->actingAs($this->customer)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('orders.0.items.0.item_type', 'subscription')
+                ->where('orders.0.items.0.title_snapshot', 'Pro Plan Subscription (monthly)')
+            );
+    }
+
+    public function test_product_is_free_flag_syncs_access_type_and_admin_dashboard_exposes_subscription_metrics(): void
+    {
+        $freeProduct = Product::create([
+            'category_id' => $this->category->id,
+            'title' => 'Synced Free Asset',
+            'slug' => 'synced-free-asset',
+            'product_type' => 'vector',
+            'is_free' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $this->assertEquals('free', $freeProduct->fresh()->access_type);
+        $this->assertTrue($freeProduct->fresh()->isFreeAccess());
+
+        $this->actingAs($this->admin)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Dashboard')
+                ->has('metrics.active_subscribers_count')
+                ->has('metrics.subscription_revenue_paise')
+                ->where('topProducts.0.access_type', 'free')
+                ->has('topProducts.0.file_size_formatted')
+            );
     }
 }

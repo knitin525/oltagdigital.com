@@ -1,6 +1,7 @@
-export function formatInr(paise: number): string {
-    if (paise <= 0) return 'Free';
-    const rupees = paise / 100;
+export function formatInr(paise?: number | null): string {
+    const value = Number(paise);
+    if (!Number.isFinite(value) || value <= 0) return 'Free';
+    const rupees = value / 100;
     return new Intl.NumberFormat('en-IN', {
         style: 'currency',
         currency: 'INR',

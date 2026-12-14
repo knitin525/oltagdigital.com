@@ -7,6 +7,7 @@ use App\Models\Entitlement;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductFile;
+use App\Models\SubscriptionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -20,7 +21,9 @@ class OltagEcommerceJourneysTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer;
+
     private Category $category;
 
     protected function setUp(): void
@@ -107,7 +110,7 @@ class OltagEcommerceJourneysTest extends TestCase
         $product = $this->createPublishedProduct('Studio Sound Kit', 59900);
         $file = $product->files()->firstOrFail();
 
-        $plan = \App\Models\SubscriptionPlan::create([
+        $plan = SubscriptionPlan::create([
             'name' => 'Pro Monthly',
             'slug' => 'pro-monthly',
             'billing_price_paise' => 59900,
@@ -397,23 +400,40 @@ class OltagEcommerceJourneysTest extends TestCase
             );
     }
 
-    public function test_explore_filters_products_by_min_and_max_price_range_and_exposes_price_bounds(): void
+    public function test_explore_filters_products_by_access_type_and_asset_type(): void
     {
         $this->createPublishedProduct('Free Starter Kit', 0);
-        $this->createPublishedProduct('Mid Tier Kit', 75000);
-        $this->createPublishedProduct('Premium Kit', 180000);
+        $this->createPublishedProduct('Subscription Vector Kit', 75000);
+        Product::create([
+            'category_id' => $this->category->id,
+            'title' => '4K Motion Transition',
+            'slug' => '4k-motion-transition',
+            'product_type' => 'video_template',
+            'asset_type' => 'video_template',
+            'file_format' => 'AEP, MP4',
+            'access_type' => 'subscription',
+            'is_free' => false,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
 
-        $this->get('/explore?min_price=500&max_price=1000')
+        $this->get('/explore?access=free')
             ->assertOk()
-            ->assertSee('Mid Tier Kit')
-            ->assertDontSee('Free Starter Kit')
-            ->assertDontSee('Premium Kit')
+            ->assertSee('Free Starter Kit')
+            ->assertDontSee('Subscription Vector Kit')
             ->assertInertia(fn ($page) => $page
-                ->where('priceBounds.min', 0)
-                ->where('priceBounds.max', 2000)
-                ->has('priceBounds.histogram', 10)
-                ->where('filters.min_price', '500')
-                ->where('filters.max_price', '1000')
+                ->where('filters.access', 'free')
+                ->has('assetTypes')
+            );
+
+        $this->get('/explore?access=subscription&asset_type=video_template')
+            ->assertOk()
+            ->assertSee('4K Motion Transition')
+            ->assertDontSee('Free Starter Kit')
+            ->assertDontSee('Subscription Vector Kit')
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.access', 'subscription')
+                ->where('filters.asset_type', 'video_template')
             );
     }
 
