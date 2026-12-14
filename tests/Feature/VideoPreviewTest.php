@@ -232,4 +232,67 @@ class VideoPreviewTest extends TestCase
                 ->where('relatedAudio.is_explicit_match', false)
             );
     }
+
+    public function test_video_product_auto_shows_similar_videos_even_across_categories(): void
+    {
+        $catA = Category::create(['name' => 'Transitions', 'slug' => 'transitions']);
+        $catB = Category::create(['name' => 'Motion Backgrounds', 'slug' => 'motion-backgrounds']);
+
+        $currentVideo = Product::create([
+            'category_id' => null,
+            'title' => 'Uncategorized Video Asset',
+            'slug' => 'uncategorized-video-asset',
+            'asset_type' => 'video_template',
+            'access_type' => 'subscription',
+            'preview_type' => 'video',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $otherVideoA = Product::create([
+            'category_id' => $catA->id,
+            'title' => 'Glitch Transition Pack',
+            'slug' => 'glitch-transition-pack',
+            'asset_type' => 'video_template',
+            'access_type' => 'subscription',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $otherVideoB = Product::create([
+            'category_id' => $catB->id,
+            'title' => '4K Neon Footage Loop',
+            'slug' => '4k-neon-footage-loop',
+            'asset_type' => 'video_footage',
+            'access_type' => 'free',
+            'is_free' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        // Non-video asset should NOT be auto-included in Similar Videos
+        $nonVideo = Product::create([
+            'category_id' => $catA->id,
+            'title' => 'Vector Icon Kit',
+            'slug' => 'vector-icon-kit',
+            'asset_type' => 'vector',
+            'access_type' => 'free',
+            'is_free' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $this->get("/products/{$currentVideo->slug}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('relatedProducts', 2)
+                ->where('relatedProducts', function ($items) use ($otherVideoA, $otherVideoB, $nonVideo) {
+                    $ids = collect($items)->pluck('id')->all();
+
+                    return in_array($otherVideoA->id, $ids, true)
+                        && in_array($otherVideoB->id, $ids, true)
+                        && ! in_array($nonVideo->id, $ids, true);
+                })
+            );
+    }
 }

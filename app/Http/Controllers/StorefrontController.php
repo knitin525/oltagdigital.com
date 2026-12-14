@@ -399,11 +399,22 @@ class StorefrontController extends Controller
                         ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
                         ->orWhere('preview_type', 'audio');
                 });
-            }, function ($q) use ($product) {
-                $q->when($product->category_id, fn ($cq) => $cq->where('category_id', $product->category_id));
+            }, function ($q) use ($isVideoProduct, $product) {
+                if ($isVideoProduct) {
+                    $q->where(function ($vq) {
+                        $vq->whereIn('asset_type', ['video_footage', 'video_template', 'motion_graphics'])
+                            ->orWhereIn('product_type', ['video_footage', 'video_template', 'motion_graphics'])
+                            ->orWhere('preview_type', 'video');
+                    })
+                        ->when($product->category_id, fn ($cq) => $cq->orderByRaw('CASE WHEN category_id = ? THEN 0 ELSE 1 END', [$product->category_id]))
+                        ->orderByDesc('download_count')
+                        ->latest('published_at');
+                } else {
+                    $q->when($product->category_id, fn ($cq) => $cq->where('category_id', $product->category_id));
+                }
             })
             ->with(['category:id,name,slug', 'activeFiles'])
-            ->take($isAudioProduct ? 6 : 4)
+            ->take($isVideoProduct ? 8 : ($isAudioProduct ? 6 : 4))
             ->get()
             ->map(fn (Product $p) => $this->serializeProductCard($p));
 
