@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Download, Heart, Music, Pause, Play } from 'lucide-react';
+import { Bookmark, Download, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import AudioWaveform from '@/Components/AudioWaveform';
 import type { ProductCardData, SharedProps } from '@/types';
 
 interface Props {
@@ -9,23 +10,11 @@ interface Props {
 
 function formatDuration(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds <= 0) {
-        return '--:--';
+        return '0:00';
     }
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-function buildWaveformBars(seedId: number, count = 48): number[] {
-    const bars: number[] = [];
-    for (let i = 0; i < count; i++) {
-        const wave1 = Math.abs(Math.sin((i + 1) * 0.42 + seedId * 0.7));
-        const wave2 = Math.abs(Math.cos((i + 3) * 0.23 + seedId * 1.3));
-        const envelope = Math.sin(((i + 0.5) / count) * Math.PI);
-        const height = Math.round(18 + (wave1 * 0.55 + wave2 * 0.45) * envelope * 78);
-        bars.push(Math.max(14, Math.min(96, height)));
-    }
-    return bars;
 }
 
 export default function AudioTrackList({ tracks }: Props) {
@@ -34,6 +23,7 @@ export default function AudioTrackList({ tracks }: Props) {
 
     const [activeTrackId, setActiveTrackId] = useState<number | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [muted, setMuted] = useState(false);
     const [progressById, setProgressById] = useState<Record<number, number>>({});
     const [durationById, setDurationById] = useState<Record<number, number>>({});
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
@@ -89,6 +79,12 @@ export default function AudioTrackList({ tracks }: Props) {
             audio.removeEventListener('ended', onEnded);
         };
     }, []);
+
+    useEffect(() => {
+        if (audioRef.current) {
+            audioRef.current.muted = muted;
+        }
+    }, [muted]);
 
     const togglePlay = (track: ProductCardData) => {
         if (!track.audio_preview_url || !audioRef.current) {
@@ -214,44 +210,50 @@ export default function AudioTrackList({ tracks }: Props) {
     };
 
     return (
-        <div className="rounded-2xl bg-white border border-zinc-200 divide-y divide-zinc-100 overflow-hidden shadow-xs">
-            {tracks.map((track) => {
-                const playingThis = activeTrackId === track.id && isPlaying;
-                const progress = progressById[track.id] ?? 0;
-                const duration = durationById[track.id];
-                const bars = buildWaveformBars(track.id);
-                const isWishlisted = wishlistProductIds.includes(track.id);
-                const directDownloadUrl = directUrls[track.id] || track.download_url;
+        <div className="rounded-2xl bg-[#141619] border border-zinc-800/90 text-white overflow-hidden shadow-lg shadow-zinc-950/10">
+            <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-400">
+                <span>Track / Audio Preview</span>
+                <button
+                    type="button"
+                    onClick={() => setMuted((prev) => !prev)}
+                    aria-label={muted ? 'Unmute audio preview' : 'Mute audio preview'}
+                    className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                >
+                    {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    <span>{muted ? 'Muted' : 'Audio On'}</span>
+                </button>
+            </div>
 
-                return (
-                    <div
-                        key={track.id}
-                        className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 hover:bg-[#F8F9FB]/80 transition-colors"
-                    >
-                        {/* Left: Thumbnail + Play + Title */}
-                        <div className="flex items-center gap-3.5 min-w-0 sm:w-[270px] shrink-0">
-                            <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0 border border-zinc-200">
-                                {track.thumbnail_url ? (
-                                    <img
-                                        src={track.thumbnail_url}
-                                        alt={track.title}
-                                        className="w-full h-full object-cover"
-                                    />
-                                ) : (
-                                    <div className="w-full h-full flex items-center justify-center text-emerald-400">
-                                        <Music className="w-5 h-5" />
-                                    </div>
-                                )}
+            <div className="divide-y divide-zinc-800/70">
+                {tracks.map((track) => {
+                    const playingThis = activeTrackId === track.id && isPlaying;
+                    const progress = progressById[track.id] ?? 0;
+                    const duration = durationById[track.id];
+                    const isWishlisted = wishlistProductIds.includes(track.id);
+                    const directDownloadUrl = directUrls[track.id] || track.download_url;
+                    const isFree = track.is_free || track.access_type === 'free';
+                    const clipCount = track.files_count && track.files_count > 0 ? track.files_count : 1;
 
-                                {track.audio_preview_url && (
+                    return (
+                        <div
+                            key={track.id}
+                            className={`px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center gap-3 md:gap-5 transition-colors ${
+                                playingThis ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]'
+                            }`}
+                        >
+                            {/* Left: Circular Play Button + Title & Author/Category */}
+                            <div className="flex items-center gap-3.5 min-w-0 md:w-[270px] shrink-0">
+                                {track.audio_preview_url ? (
                                     <button
                                         type="button"
                                         onClick={() => togglePlay(track)}
-                                        aria-label={playingThis ? `Pause ${track.title}` : `Play ${track.title}`}
-                                        className={`absolute inset-0 flex items-center justify-center transition-colors cursor-pointer ${
+                                        aria-label={
+                                            playingThis ? `Pause ${track.title}` : `Play ${track.title}`
+                                        }
+                                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                                             playingThis
-                                                ? 'bg-[#28A745]/80 text-white'
-                                                : 'bg-zinc-950/45 hover:bg-zinc-950/70 text-white'
+                                                ? 'bg-[#28A745] text-white shadow-md shadow-emerald-950/40'
+                                                : 'bg-white text-zinc-900 hover:bg-[#28A745] hover:text-white'
                                         }`}
                                     >
                                         {playingThis ? (
@@ -260,130 +262,120 @@ export default function AudioTrackList({ tracks }: Props) {
                                             <Play className="w-4 h-4 fill-current ml-0.5" />
                                         )}
                                     </button>
+                                ) : (
+                                    <Link
+                                        href={`/products/${track.slug}`}
+                                        aria-label={`Open ${track.title}`}
+                                        className="w-10 h-10 rounded-full bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                                    >
+                                        <Play className="w-4 h-4 ml-0.5" />
+                                    </Link>
                                 )}
-                            </div>
 
-                            <div className="min-w-0">
-                                <Link
-                                    href={`/products/${track.slug}`}
-                                    className="font-display font-bold text-sm text-zinc-900 hover:text-[#28A745] truncate block transition-colors"
-                                >
-                                    {track.title}
-                                </Link>
-                                <div className="text-xs text-zinc-500 truncate mt-0.5">
-                                    {track.category?.name || 'Audio'} • {track.file_format}
+                                <div className="min-w-0">
+                                    <Link
+                                        href={`/products/${track.slug}`}
+                                        className="font-display font-semibold text-sm text-white hover:text-[#4ADE80] truncate block transition-colors"
+                                    >
+                                        {track.title}
+                                    </Link>
+                                    <div className="text-xs text-zinc-400 truncate mt-0.5">
+                                        {track.category?.name || track.asset_type_label || 'Audio'}
+                                        {track.file_format ? ` · ${track.file_format}` : ''}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
 
-                        {/* Center: Pixabay-style Interactive Waveform */}
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                            {track.audio_preview_url ? (
-                                <div
-                                    role="slider"
-                                    aria-label={`Audio waveform for ${track.title}`}
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    aria-valuenow={Math.round(progress * 100)}
-                                    tabIndex={0}
-                                    onClick={(e) => {
-                                        const rect = e.currentTarget.getBoundingClientRect();
-                                        const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
-                                        seekTrack(track, ratio);
-                                    }}
-                                    className="flex items-center gap-[2px] h-9 flex-1 cursor-pointer group py-1"
-                                >
-                                    {bars.map((height, idx) => {
-                                        const barPct = (idx + 1) / bars.length;
-                                        const played = progress > 0 && barPct <= progress;
-                                        return (
-                                            <span
-                                                key={idx}
-                                                className={`flex-1 rounded-full transition-colors ${
-                                                    played
-                                                        ? 'bg-[#28A745]'
-                                                        : 'bg-zinc-300 group-hover:bg-zinc-400'
-                                                }`}
-                                                style={{ height: `${height}%` }}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <div className="flex-1 text-xs text-zinc-400 italic">
-                                    No audio sample uploaded
-                                </div>
-                            )}
+                            {/* Center: Envato-Style Symmetric Waveform + Duration */}
+                            <div className="flex items-center gap-3 flex-1 min-w-0">
+                                {track.audio_preview_url ? (
+                                    <div className="flex-1 min-w-0">
+                                        <AudioWaveform
+                                            seedId={track.id}
+                                            audioUrl={track.audio_preview_url}
+                                            progress={progress}
+                                            barCount={72}
+                                            heightClass="h-10"
+                                            label={`Audio waveform for ${track.title}`}
+                                            onSeek={(ratio) => seekTrack(track, ratio)}
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="flex-1 text-xs text-zinc-500 italic">
+                                        Preview available on asset page
+                                    </div>
+                                )}
 
-                            <span className="text-xs font-mono text-zinc-500 tabular-nums w-11 text-right shrink-0">
-                                {duration ? formatDuration(duration) : '0:30'}
-                            </span>
-                        </div>
-
-                        {/* Right: Tags, Price, Wishlist & Download */}
-                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                            <div className="hidden xl:flex flex-col items-end min-w-[130px] max-w-[160px]">
-                                <span className="text-xs font-medium text-zinc-700 truncate">
-                                    {track.category?.name || 'Audio'}
+                                <span className="text-xs font-mono text-zinc-400 tabular-nums w-11 text-right shrink-0">
+                                    {duration
+                                        ? formatDuration(duration)
+                                        : track.duration || '--:--'}
                                 </span>
-                                {track.tags && track.tags.length > 0 && (
-                                    <span className="text-[11px] text-zinc-400 truncate max-w-full">
-                                        {track.tags.join(', ')}
-                                    </span>
-                                )}
                             </div>
 
-                            <span
-                                className={`px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${
-                                    track.is_free || track.access_type === 'free'
-                                        ? 'bg-emerald-50 text-[#28A745]'
-                                        : 'bg-zinc-900 text-white'
-                                }`}
-                            >
-                                {track.is_free || track.access_type === 'free' ? 'Free' : 'Plan'}
-                            </span>
+                            {/* Right: Clip Count, Access Pill, Bookmark & 1-Click Download */}
+                            <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
+                                <span className="text-xs text-zinc-400 font-medium tabular-nums">
+                                    {clipCount} {clipCount === 1 ? 'clip' : 'clips'}
+                                </span>
 
-                            <div className="flex items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => handleWishlistToggle(track.id)}
-                                    aria-label={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
-                                    className={`p-2 rounded-lg border transition-colors cursor-pointer ${
-                                        isWishlisted
-                                            ? 'bg-rose-500 border-rose-500 text-white'
-                                            : 'bg-white border-zinc-200 text-zinc-500 hover:text-zinc-900 hover:border-zinc-300'
+                                <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                                        isFree
+                                            ? 'bg-[#28A745]/20 text-[#4ADE80] border border-[#28A745]/40'
+                                            : 'bg-zinc-800 text-zinc-200 border border-zinc-700'
                                     }`}
                                 >
-                                    <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`} />
-                                </button>
+                                    {isFree ? 'Free' : 'Plan'}
+                                </span>
 
-                                {directDownloadUrl ? (
-                                    <a
-                                        href={directDownloadUrl}
-                                        download
-                                        title="Download audio file"
-                                        aria-label={`Download ${track.title}`}
-                                        className="p-2 rounded-lg bg-[#28A745] hover:bg-[#218838] text-white transition-colors inline-flex items-center justify-center"
-                                    >
-                                        <Download className="w-4 h-4" />
-                                    </a>
-                                ) : (
+                                <div className="flex items-center gap-1">
                                     <button
                                         type="button"
-                                        onClick={() => handleQuickDownload(track)}
-                                        disabled={downloadingId === track.id}
-                                        title="Download audio file"
-                                        aria-label={`Download ${track.title}`}
-                                        className="p-2 rounded-lg bg-[#28A745] hover:bg-[#218838] disabled:opacity-60 text-white transition-colors cursor-pointer"
+                                        onClick={() => handleWishlistToggle(track.id)}
+                                        aria-label={
+                                            isWishlisted ? 'Remove from saved' : 'Save audio'
+                                        }
+                                        title={isWishlisted ? 'Saved' : 'Save'}
+                                        className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                                            isWishlisted
+                                                ? 'text-[#4ADE80] bg-white/10'
+                                                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                                        }`}
                                     >
-                                        <Download className="w-4 h-4" />
+                                        <Bookmark
+                                            className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`}
+                                        />
                                     </button>
-                                )}
+
+                                    {directDownloadUrl ? (
+                                        <a
+                                            href={directDownloadUrl}
+                                            download
+                                            title="Download audio file"
+                                            aria-label={`Download ${track.title}`}
+                                            className="p-2 rounded-lg text-zinc-300 hover:text-white hover:bg-[#28A745] transition-colors inline-flex items-center justify-center"
+                                        >
+                                            <Download className="w-4 h-4" />
+                                        </a>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleQuickDownload(track)}
+                                            disabled={downloadingId === track.id}
+                                            title="Download audio file"
+                                            aria-label={`Download ${track.title}`}
+                                            className="p-2 rounded-lg text-zinc-300 hover:text-white hover:bg-[#28A745] disabled:opacity-60 transition-colors cursor-pointer"
+                                        >
+                                            <Download className="w-4 h-4" />
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         </div>
-                    </div>
-                );
-            })}
+                    );
+                })}
+            </div>
         </div>
     );
 }

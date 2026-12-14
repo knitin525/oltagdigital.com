@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
@@ -11,13 +11,19 @@ import {
     Heart,
     Lock,
     Music,
+    Pause,
     Play,
     ShieldCheck,
     Sparkles,
+    Tag,
     Type,
+    Volume2,
+    VolumeX,
 } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import AudioTrackList from '@/Components/AudioTrackList';
+import AudioWaveform from '@/Components/AudioWaveform';
 import type { ProductCardData, SharedProps, VideoPreviewData } from '@/types';
 
 interface ProductFileItem {
@@ -88,9 +94,21 @@ export default function ProductDetail({
     const [activeSlide, setActiveSlide] = useState(0);
     const [downloading, setDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const [audioPlaying, setAudioPlaying] = useState(false);
+    const [audioMuted, setAudioMuted] = useState(false);
+    const [audioProgress, setAudioProgress] = useState(0);
+    const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+    const [audioDuration, setAudioDuration] = useState(0);
 
     const isFree = product.is_free || product.access_type === 'free';
-    const isAudio = product.asset_type === 'music' || product.asset_type === 'sound_effect';
+    const isAudio =
+        product.preview_type === 'audio' ||
+        product.asset_type === 'music' ||
+        product.asset_type === 'sound_effect' ||
+        product.product_type === 'audio_pack' ||
+        product.product_type === 'audio' ||
+        product.product_type === 'sound_effect';
     const isVideo =
         product.asset_type === 'video_footage' ||
         product.asset_type === 'video_template' ||
@@ -103,6 +121,79 @@ export default function ProductDetail({
         ...product.preview_media.filter((m) => m.type === 'image'),
     ];
     const audioPreviews = product.preview_media.filter((m) => m.type === 'audio');
+    const primaryAudioUrl = audioPreviews[0]?.url ?? null;
+
+    useEffect(() => {
+        if (!isAudio || !primaryAudioUrl) return;
+        const audio = new Audio(primaryAudioUrl);
+        audio.preload = 'metadata';
+        audioRef.current = audio;
+
+        const onTimeUpdate = () => {
+            setAudioCurrentTime(audio.currentTime || 0);
+            if (audio.duration > 0) {
+                setAudioProgress(audio.currentTime / audio.duration);
+            }
+        };
+        const onLoadedMetadata = () => {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                setAudioDuration(audio.duration);
+            }
+        };
+        const onEnded = () => {
+            setAudioPlaying(false);
+            setAudioProgress(0);
+            setAudioCurrentTime(0);
+        };
+
+        audio.addEventListener('timeupdate', onTimeUpdate);
+        audio.addEventListener('loadedmetadata', onLoadedMetadata);
+        audio.addEventListener('ended', onEnded);
+
+        return () => {
+            audio.pause();
+            audio.removeEventListener('timeupdate', onTimeUpdate);
+            audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+            audio.removeEventListener('ended', onEnded);
+            audioRef.current = null;
+        };
+    }, [isAudio, primaryAudioUrl]);
+
+    useEffect(() => {
+        if (audioRef.current) {
+            audioRef.current.muted = audioMuted;
+        }
+    }, [audioMuted]);
+
+    const toggleMainAudio = () => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        if (audioPlaying) {
+            audio.pause();
+            setAudioPlaying(false);
+        } else {
+            audio.play().then(() => setAudioPlaying(true)).catch(() => setAudioPlaying(false));
+        }
+    };
+
+    const seekMainAudio = (ratio: number) => {
+        const audio = audioRef.current;
+        if (!audio || !audio.duration) return;
+        const clamped = Math.max(0, Math.min(1, ratio));
+        audio.currentTime = audio.duration * clamped;
+        setAudioProgress(clamped);
+        setAudioCurrentTime(audio.currentTime);
+        if (!audioPlaying) {
+            audio.play().then(() => setAudioPlaying(true)).catch(() => setAudioPlaying(false));
+        }
+    };
+
+    const formatAudioClock = (sec: number) => {
+        if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s.toString().padStart(2, '0')}`;
+    };
     const livePreviewUrl =
         product.live_preview_url ||
         (typeof product.metadata?.live_preview_url === 'string' && product.metadata.live_preview_url
@@ -290,51 +381,89 @@ export default function ProductDetail({
                                     />
                                 )
                             ) : isAudio ? (
-                                <div className="p-8 sm:p-10 bg-gradient-to-br from-emerald-950 via-zinc-900 to-zinc-950 text-white space-y-6">
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-16 h-16 rounded-2xl bg-[#28A745]/20 border border-[#28A745]/40 flex items-center justify-center">
-                                            <Music className="w-8 h-8 text-[#28A745]" />
-                                        </div>
-                                        <div>
-                                            <span className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                                <div className="p-6 sm:p-8 bg-[#141619] text-white space-y-6">
+                                    <div className="flex items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="px-2.5 py-1 rounded-full bg-[#28A745]/20 border border-[#28A745]/40 text-[#4ADE80] text-[11px] font-semibold uppercase tracking-wider">
                                                 {product.asset_type_label}
                                             </span>
-                                            <h2 className="font-display font-bold text-xl">
-                                                {product.title}
-                                            </h2>
-                                            {product.metadata?.duration && (
-                                                <span className="text-xs text-zinc-400">
-                                                    Duration: {String(product.metadata.duration)}
+                                            {product.file_format && (
+                                                <span className="px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300 font-mono text-[11px]">
+                                                    {product.file_format}
                                                 </span>
                                             )}
                                         </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAudioMuted((prev) => !prev)}
+                                            aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
+                                            className="p-2 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                                        >
+                                            {audioMuted ? (
+                                                <VolumeX className="w-4 h-4" />
+                                            ) : (
+                                                <Volume2 className="w-4 h-4" />
+                                            )}
+                                        </button>
                                     </div>
 
-                                    {/* Visual Waveform */}
-                                    <div className="flex items-end gap-1 h-16 px-2">
-                                        {Array.from({ length: 44 }).map((_, i) => (
-                                            <div
-                                                key={i}
-                                                className="flex-1 rounded-full bg-[#28A745]/70"
-                                                style={{
-                                                    height: `${25 + ((i * 37) % 70)}%`,
-                                                }}
+                                    {/* Envato-Style Dark Studio Waveform Card */}
+                                    <div className="rounded-2xl bg-[#1D2025] border border-zinc-800 p-4 sm:p-5 flex items-center gap-4">
+                                        <button
+                                            type="button"
+                                            onClick={toggleMainAudio}
+                                            disabled={!primaryAudioUrl}
+                                            aria-label={audioPlaying ? 'Pause audio' : 'Play audio'}
+                                            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                                audioPlaying
+                                                    ? 'bg-[#28A745] text-white shadow-lg shadow-emerald-950/50'
+                                                    : 'bg-white text-zinc-900 hover:bg-[#28A745] hover:text-white'
+                                            }`}
+                                        >
+                                            {audioPlaying ? (
+                                                <Pause className="w-6 h-6 fill-current" />
+                                            ) : (
+                                                <Play className="w-6 h-6 fill-current ml-0.5" />
+                                            )}
+                                        </button>
+
+                                        <div className="flex-1 min-w-0">
+                                            <AudioWaveform
+                                                seedId={product.id}
+                                                audioUrl={primaryAudioUrl}
+                                                progress={audioProgress}
+                                                barCount={92}
+                                                heightClass="h-20"
+                                                label={`Waveform for ${product.title}`}
+                                                interactive={Boolean(primaryAudioUrl)}
+                                                onSeek={seekMainAudio}
                                             />
-                                        ))}
+                                        </div>
                                     </div>
 
-                                    {audioPreviews.length > 0 ? (
-                                        <audio
-                                            controls
-                                            src={audioPreviews[0].url}
-                                            className="w-full"
-                                        />
-                                    ) : (
-                                        <div className="text-xs text-zinc-400 flex items-center gap-2">
-                                            <Play className="w-4 h-4 text-[#28A745]" />
-                                            Audio preview ready upon download
+                                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
+                                        <div className="flex items-center gap-2 font-mono tabular-nums">
+                                            <span className="text-white font-semibold">
+                                                {formatAudioClock(audioCurrentTime)}
+                                            </span>
+                                            <span>/</span>
+                                            <span>
+                                                {audioDuration > 0
+                                                    ? formatAudioClock(audioDuration)
+                                                    : product.metadata?.duration
+                                                      ? String(product.metadata.duration)
+                                                      : '--:--'}
+                                            </span>
                                         </div>
-                                    )}
+                                        <div className="flex items-center gap-1.5 text-zinc-400">
+                                            <Music className="w-3.5 h-3.5 text-[#4ADE80]" />
+                                            <span>
+                                                {primaryAudioUrl
+                                                    ? 'Click waveform anywhere to seek'
+                                                    : 'Audio preview included in download'}
+                                            </span>
+                                        </div>
+                                    </div>
                                 </div>
                             ) : galleryImages.length > 0 ? (
                                 <div className="aspect-[16/11] bg-zinc-100">
@@ -486,6 +615,25 @@ export default function ProductDetail({
                                 </div>
                             )}
 
+                            {product.tags && product.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {product.tags.map((tag) => (
+                                        <Link
+                                            key={tag}
+                                            href={
+                                                isAudio
+                                                    ? `/audio?tag=${encodeURIComponent(tag)}`
+                                                    : `/explore?q=${encodeURIComponent(tag)}`
+                                            }
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-100 hover:bg-emerald-50 text-zinc-700 hover:text-[#28A745] text-xs font-medium transition-colors"
+                                        >
+                                            <Tag className="w-3 h-3" />
+                                            {tag}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+
                             {/* Asset Information Section (with File Size visible on mobile) */}
                             <div className="pt-4 border-t border-zinc-100 space-y-2.5 text-sm">
                                 <div className="flex items-center justify-between py-1">
@@ -564,20 +712,25 @@ export default function ProductDetail({
                     <section className="mt-14 pt-10 border-t border-zinc-200">
                         <div className="flex items-center justify-between mb-6">
                             <h2 className="font-display font-bold text-2xl text-zinc-900">
-                                Related Assets
+                                {isAudio ? 'Similar Audio & Sound Effects' : 'Related Assets'}
                             </h2>
                             <Link
-                                href="/explore"
+                                href={isAudio ? '/audio' : '/explore'}
                                 className="inline-flex items-center gap-1 text-sm font-semibold text-[#28A745]"
                             >
-                                Explore All <ArrowRight className="w-4 h-4" />
+                                {isAudio ? 'Browse All Audio' : 'Explore All'}{' '}
+                                <ArrowRight className="w-4 h-4" />
                             </Link>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                            {relatedProducts.map((item) => (
-                                <ProductCard key={item.id} product={item} />
-                            ))}
-                        </div>
+                        {isAudio ? (
+                            <AudioTrackList tracks={relatedProducts} />
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                                {relatedProducts.map((item) => (
+                                    <ProductCard key={item.id} product={item} />
+                                ))}
+                            </div>
+                        )}
                     </section>
                 )}
             </div>

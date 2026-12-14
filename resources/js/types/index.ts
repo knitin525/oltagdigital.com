@@ -35,6 +35,8 @@ export interface ProductCardData {
     file_format: string;
     file_size_bytes: number;
     file_size_formatted: string;
+    files_count?: number;
+    duration?: string | null;
     is_free: boolean;
     access_type: 'free' | 'subscription';
     is_featured?: boolean;

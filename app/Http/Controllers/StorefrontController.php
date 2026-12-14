@@ -119,6 +119,8 @@ class StorefrontController extends Controller
         $search = trim((string) $request->query('q', ''));
         $tag = trim((string) $request->query('tag', ''));
         $accessFilter = trim((string) $request->query('access', $request->query('price', '')));
+        $assetType = trim((string) $request->query('asset_type', ''));
+        $sort = trim((string) $request->query('sort', 'newest'));
 
         $query = Product::query()
             ->published()
@@ -142,6 +144,18 @@ class StorefrontController extends Controller
             $query->where('tags', 'like', "%\"{$tag}\"%");
         }
 
+        if ($assetType === 'music') {
+            $query->where(function ($q) {
+                $q->where('asset_type', 'music')
+                    ->orWhereIn('product_type', ['audio', 'audio_pack']);
+            });
+        } elseif ($assetType === 'sound_effect') {
+            $query->where(function ($q) {
+                $q->where('asset_type', 'sound_effect')
+                    ->orWhere('product_type', 'sound_effect');
+            });
+        }
+
         if ($accessFilter === 'free') {
             $query->where(function ($q) {
                 $q->where('access_type', 'free')->orWhere('is_free', true);
@@ -150,9 +164,12 @@ class StorefrontController extends Controller
             $query->where('access_type', '!=', 'free')->where('is_free', false);
         }
 
-        $tracks = $query->latest('published_at')
-            ->latest('id')
-            ->paginate(20)
+        match ($sort) {
+            'popular' => $query->orderByDesc('download_count')->orderByDesc('sales_count'),
+            default => $query->latest('published_at')->latest('id'),
+        };
+
+        $tracks = $query->paginate(20)
             ->withQueryString()
             ->through(fn (Product $p) => $this->serializeProductCard($p));
 
@@ -179,6 +196,8 @@ class StorefrontController extends Controller
                 'q' => $search,
                 'tag' => $tag,
                 'price' => $accessFilter,
+                'asset_type' => $assetType,
+                'sort' => $sort,
             ],
         ]);
     }
@@ -363,12 +382,24 @@ class StorefrontController extends Controller
             }
         }
 
+        $resolvedAssetType = $this->resolveEffectiveAssetType($product);
+        $isAudioProduct = in_array($resolvedAssetType, ['music', 'sound_effect'], true)
+            || $product->preview_type === 'audio';
+
         $related = Product::query()
             ->published()
             ->where('id', '!=', $product->id)
-            ->when($product->category_id, fn ($q) => $q->where('category_id', $product->category_id))
-            ->with('category:id,name,slug')
-            ->take(4)
+            ->when($isAudioProduct, function ($q) {
+                $q->where(function ($aq) {
+                    $aq->whereIn('asset_type', ['music', 'sound_effect'])
+                        ->orWhereIn('product_type', ['audio', 'audio_pack', 'sound_effect'])
+                        ->orWhere('preview_type', 'audio');
+                });
+            }, function ($q) use ($product) {
+                $q->when($product->category_id, fn ($cq) => $cq->where('category_id', $product->category_id));
+            })
+            ->with(['category:id,name,slug', 'activeFiles'])
+            ->take($isAudioProduct ? 6 : 4)
             ->get()
             ->map(fn (Product $p) => $this->serializeProductCard($p));
 
@@ -380,8 +411,8 @@ class StorefrontController extends Controller
                 'short_description' => $product->short_description ?? '',
                 'full_description' => $product->full_description ?? '',
                 'product_type' => $product->product_type,
-                'asset_type' => $product->asset_type ?? 'other',
-                'asset_type_label' => AssetSchemaService::labelFor($product->asset_type ?? 'other'),
+                'asset_type' => $resolvedAssetType,
+                'asset_type_label' => AssetSchemaService::labelFor($resolvedAssetType),
                 'file_format' => $product->file_format ?? '',
                 'compatible_software' => $product->compatible_software ?? [],
                 'software_requirements' => $product->software_requirements,
@@ -635,11 +666,12 @@ class StorefrontController extends Controller
     private function serializeProductCard(Product $p): array
     {
         $sizeBytes = (int) $p->downloadable_file_size_bytes;
+        $resolvedAssetType = $this->resolveEffectiveAssetType($p);
         $audioPreview = collect($p->preview_media ?? [])->firstWhere('type', 'audio');
-        $isAudioTrack = in_array($p->asset_type, ['music', 'sound_effect'], true)
-            || in_array($p->product_type, ['audio', 'audio_pack', 'sound_effect'], true)
+        $isAudioTrack = in_array($resolvedAssetType, ['music', 'sound_effect'], true)
             || $p->preview_type === 'audio';
         $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
+        $filesCount = $p->relationLoaded('activeFiles') ? $p->activeFiles->count() : 1;
 
         $downloadUrl = null;
         if ($p->isFreeAccess() && $firstFile) {
@@ -656,11 +688,13 @@ class StorefrontController extends Controller
             'slug' => $p->slug,
             'short_description' => $p->short_description ?? '',
             'product_type' => $p->product_type,
-            'asset_type' => $p->asset_type ?? 'other',
-            'asset_type_label' => AssetSchemaService::labelFor($p->asset_type ?? 'other'),
+            'asset_type' => $resolvedAssetType,
+            'asset_type_label' => AssetSchemaService::labelFor($resolvedAssetType),
             'file_format' => $p->file_format ?? '',
             'file_size_bytes' => $sizeBytes,
             'file_size_formatted' => FileSizeFormatter::format($sizeBytes),
+            'files_count' => $filesCount,
+            'duration' => isset($p->metadata['duration']) ? (string) $p->metadata['duration'] : null,
             'is_free' => $p->isFreeAccess(),
             'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
             'is_featured' => $p->is_featured,
@@ -678,6 +712,48 @@ class StorefrontController extends Controller
                 'slug' => $p->category->slug,
             ] : null,
         ];
+    }
+
+    private function resolveEffectiveAssetType(Product $p): string
+    {
+        $assetType = (string) ($p->asset_type ?? '');
+        if ($assetType !== '' && $assetType !== 'other') {
+            return $assetType;
+        }
+
+        $legacyMap = [
+            'audio_pack' => 'music',
+            'audio' => 'music',
+            'sound_effect' => 'sound_effect',
+            'psd' => 'graphic_template',
+            'design_template' => 'graphic_template',
+            'preset' => 'lightroom_preset',
+            'video_template' => 'video_template',
+            'video_footage' => 'video_footage',
+            'motion_graphics' => 'motion_graphics',
+            'vector' => 'vector',
+            'website_template' => 'website_template',
+            'ui_kit' => 'ui_kit',
+            'font' => 'font',
+            'photo' => 'photo',
+            'illustration' => 'illustration',
+            'presentation' => 'presentation',
+            '3d_model' => '3d_model',
+            'mockup' => 'mockup',
+            'photoshop_action' => 'photoshop_action',
+            'lightroom_preset' => 'lightroom_preset',
+        ];
+
+        $legacy = strtolower(trim((string) $p->product_type));
+        if (isset($legacyMap[$legacy])) {
+            return $legacyMap[$legacy];
+        }
+
+        if ($p->preview_type === 'audio') {
+            return 'music';
+        }
+
+        return $assetType !== '' ? $assetType : 'other';
     }
 
     private function serializeBundleCard(Bundle $b): array
