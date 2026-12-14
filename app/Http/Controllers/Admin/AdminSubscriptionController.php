@@ -21,6 +21,8 @@ class AdminSubscriptionController extends Controller
 {
     public function plans(): Response
     {
+        SubscriptionPlan::ensureDefaultStarterPlanExists();
+
         $plans = SubscriptionPlan::query()
             ->withCount([
                 'subscriptions',
@@ -36,8 +38,8 @@ class AdminSubscriptionController extends Controller
                 'description' => $p->description ?? '',
                 'billing_price_paise' => $p->billing_price_paise,
                 'billing_price_inr' => number_format($p->billing_price_paise / 100, 2, '.', ''),
-                'original_price_paise' => $p->original_price_paise,
-                'original_price_inr' => $p->original_price_paise ? number_format($p->original_price_paise / 100, 2, '.', '') : '',
+                'original_price_paise' => $p->resolvedOriginalPricePaise(),
+                'original_price_inr' => $p->resolvedOriginalPricePaise() ? number_format($p->resolvedOriginalPricePaise() / 100, 2, '.', '') : '',
                 'discount_percent' => $p->discountPercent(),
                 'billing_interval' => $p->billing_interval,
                 'duration_days' => $p->resolvedDurationDays(),

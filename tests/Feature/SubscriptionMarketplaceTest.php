@@ -482,5 +482,18 @@ class SubscriptionMarketplaceTest extends TestCase
             'file' => $freeFile->id,
         ]);
         $this->actingAs($this->customer)->get($freeSigned)->assertOk();
+
+        // Even if DB columns daily_download_limit / original_price_paise are null on legacy DB, model resolves defaults
+        $unmigratedFull = SubscriptionPlan::create([
+            'name' => 'Full Subscription Legacy',
+            'slug' => 'full-subscription-monthly',
+            'billing_price_paise' => 54900,
+            'billing_interval' => 'monthly',
+            'download_limit' => 0,
+            'quota_reset_interval' => 'monthly',
+            'status' => 'active',
+        ]);
+        $this->assertEquals(99900, $unmigratedFull->resolvedOriginalPricePaise());
+        $this->assertEquals(45, $unmigratedFull->discountPercent());
     }
 }

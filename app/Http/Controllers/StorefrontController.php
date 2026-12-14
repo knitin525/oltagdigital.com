@@ -139,6 +139,8 @@ class StorefrontController extends Controller
             ->get()
             ->map(fn (Product $p) => $this->serializeProductCard($p));
 
+        SubscriptionPlan::ensureDefaultStarterPlanExists();
+
         $plans = SubscriptionPlan::query()
             ->active()
             ->where('billing_price_paise', '>', 0)
