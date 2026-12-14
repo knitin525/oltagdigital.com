@@ -1,6 +1,7 @@
 import React from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    AlertCircle,
     CheckCircle2,
     Clock,
     Crown,
@@ -219,30 +220,87 @@ export default function CustomerDashboard({
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                                {(subscriptionQuota.daily_download_limit ?? 0) > 0 ? (
+                                    <>
+                                        <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
+                                            <div className="text-xs text-zinc-500">Downloaded Today</div>
+                                            <div className="font-display font-bold text-xl text-zinc-900 mt-0.5">
+                                                {subscriptionQuota.daily_downloads_used ?? 0} /{' '}
+                                                {subscriptionQuota.daily_download_limit} files
+                                            </div>
+                                        </div>
+                                        <div
+                                            className={`p-3.5 rounded-xl border ${
+                                                subscriptionQuota.is_daily_exhausted
+                                                    ? 'bg-amber-50 border-amber-300'
+                                                    : 'bg-emerald-50/60 border-emerald-200'
+                                            }`}
+                                        >
+                                            <div className="text-xs text-zinc-600">
+                                                Remaining Today
+                                            </div>
+                                            <div
+                                                className={`font-display font-bold text-xl mt-0.5 ${
+                                                    subscriptionQuota.is_daily_exhausted
+                                                        ? 'text-amber-700'
+                                                        : 'text-[#28A745]'
+                                                }`}
+                                            >
+                                                {subscriptionQuota.daily_downloads_remaining ?? 0}{' '}
+                                                {subscriptionQuota.is_daily_exhausted
+                                                    ? '· Try Tomorrow'
+                                                    : 'left today'}
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
+                                            <div className="text-xs text-zinc-500">Downloads Used</div>
+                                            <div className="font-display font-bold text-xl text-zinc-900 mt-0.5">
+                                                {subscriptionQuota.downloads_used} /{' '}
+                                                {subscriptionQuota.download_limit === 0
+                                                    ? '∞'
+                                                    : subscriptionQuota.download_limit}
+                                            </div>
+                                        </div>
+                                        <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                                            <div className="text-xs text-zinc-600">
+                                                Downloads Remaining
+                                            </div>
+                                            <div className="font-display font-bold text-xl text-[#28A745] mt-0.5">
+                                                {subscriptionQuota.downloads_remaining === null
+                                                    ? 'Unlimited'
+                                                    : subscriptionQuota.downloads_remaining}
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
                                 <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
-                                    <div className="text-xs text-zinc-500">Downloads Used</div>
-                                    <div className="font-display font-bold text-xl text-zinc-900 mt-0.5">
-                                        {subscriptionQuota.downloads_used} /{' '}
-                                        {subscriptionQuota.download_limit === 0
-                                            ? '∞'
-                                            : subscriptionQuota.download_limit}
-                                    </div>
-                                </div>
-                                <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
-                                    <div className="text-xs text-zinc-600">Downloads Remaining</div>
-                                    <div className="font-display font-bold text-xl text-[#28A745] mt-0.5">
-                                        {subscriptionQuota.downloads_remaining === null
-                                            ? 'Unlimited'
-                                            : subscriptionQuota.downloads_remaining}
-                                    </div>
-                                </div>
-                                <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
-                                    <div className="text-xs text-zinc-500">Reset Date</div>
+                                    <div className="text-xs text-zinc-500">Plan Validity End</div>
                                     <div className="font-display font-bold text-base text-zinc-900 mt-1">
-                                        {formatDate(subscriptionQuota.reset_date)}
+                                        {formatDate(subscriptionQuota.ends_at || subscriptionQuota.reset_date)}
                                     </div>
                                 </div>
                             </div>
+
+                            {subscriptionQuota.is_daily_exhausted && (
+                                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-start gap-2.5">
+                                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <span>
+                                            <strong>Daily download limit reached ({subscriptionQuota.daily_downloads_used}/{subscriptionQuota.daily_download_limit} files today).</strong>{' '}
+                                            Please try again tomorrow when your daily counter resets, or upgrade to Full Subscription for unlimited downloads.
+                                        </span>
+                                    </div>
+                                    <Link
+                                        href="/pricing"
+                                        className="px-4 py-2 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white text-xs font-bold shrink-0 text-center"
+                                    >
+                                        Upgrade to Unlimited
+                                    </Link>
+                                </div>
+                            )}
 
                             {subscriptionQuota.download_limit > 0 && (
                                 <div className="space-y-1.5">

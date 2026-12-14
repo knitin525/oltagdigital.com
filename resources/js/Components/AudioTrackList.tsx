@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Bookmark, Download, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { AlertCircle, Bookmark, Download, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import AudioWaveform from '@/Components/AudioWaveform';
 import type { ProductCardData, SharedProps } from '@/types';
 
@@ -28,6 +28,7 @@ export default function AudioTrackList({ tracks }: Props) {
     const [durationById, setDurationById] = useState<Record<number, number>>({});
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
     const [directUrls, setDirectUrls] = useState<Record<number, string>>({});
+    const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
 
     useEffect(() => {
         const audio = new Audio();
@@ -184,7 +185,16 @@ export default function AudioTrackList({ tracks }: Props) {
                 return;
             }
             if (res.status === 403) {
-                router.visit('/pricing');
+                const body = await res.json().catch(() => ({}));
+                if (body?.quota_reason === 'daily_limit' || body?.message) {
+                    setQuotaWarning(
+                        body.message ||
+                            'Daily download limit reached. Please try again tomorrow or upgrade your plan.'
+                    );
+                    router.reload({ only: ['subscriptionQuota'] });
+                } else {
+                    router.visit('/pricing');
+                }
                 return;
             }
 
@@ -210,7 +220,23 @@ export default function AudioTrackList({ tracks }: Props) {
     };
 
     return (
-        <div className="rounded-2xl bg-[#141619] border border-zinc-800/90 text-white overflow-hidden shadow-lg shadow-zinc-950/10">
+        <div className="space-y-3">
+            {quotaWarning && (
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>{quotaWarning}</span>
+                    </div>
+                    <Link
+                        href="/pricing"
+                        className="px-3.5 py-1.5 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white text-xs font-bold shrink-0 text-center"
+                    >
+                        Upgrade Plan
+                    </Link>
+                </div>
+            )}
+
+            <div className="rounded-2xl bg-[#141619] border border-zinc-800/90 text-white overflow-hidden shadow-lg shadow-zinc-950/10">
             <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-400">
                 <span>Track / Audio Preview</span>
                 <button
@@ -376,6 +402,7 @@ export default function AudioTrackList({ tracks }: Props) {
                     );
                 })}
             </div>
+        </div>
         </div>
     );
 }

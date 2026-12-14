@@ -472,8 +472,38 @@ class SubscriptionMarketplaceTest extends TestCase
         $this->assertEquals(5, $quota['daily_download_limit']);
         $this->assertEquals(5, $quota['daily_downloads_used']);
         $this->assertEquals(0, $quota['daily_downloads_remaining']);
+        $this->assertTrue($quota['is_daily_exhausted']);
         $this->assertTrue($quota['is_exhausted']);
         $this->assertEquals($sub->id, $quota['subscription_id']);
+
+        // POST /products/{id}/download returns daily_limit reason + tomorrow message & UI state is quota_exhausted
+        $this->actingAs($this->customer)
+            ->postJson("/products/{$paidProducts[5]->id}/download")
+            ->assertStatus(403)
+            ->assertJson([
+                'quota_reason' => 'daily_limit',
+                'daily_download_limit' => 5,
+                'daily_downloads_used' => 5,
+            ]);
+
+        $this->actingAs($this->customer)
+            ->get("/products/{$paidProducts[5]->slug}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('downloadState', 'quota_exhausted')
+                ->where('subscriptionQuota.is_daily_exhausted', true)
+            );
+
+        // Next calendar day resets daily allowance back to 5
+        $this->travel(1)->days();
+        $nextDayQuota = app(SubscriptionService::class)->getUserQuotaSummary($this->customer);
+        $this->assertFalse($nextDayQuota['is_daily_exhausted']);
+        $this->assertEquals(5, $nextDayQuota['daily_downloads_remaining']);
+        $this->actingAs($this->customer)
+            ->postJson("/products/{$paidProducts[5]->id}/download")
+            ->assertOk()
+            ->assertJsonStructure(['download_url']);
+        $this->travelBack();
 
         // Free assets remain completely unlimited even when daily paid limit is exhausted
         $freeFile = $freeAsset->files()->firstOrFail();

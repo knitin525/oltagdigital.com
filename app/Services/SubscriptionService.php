@@ -27,6 +27,10 @@ class SubscriptionService
                 'downloads_used' => 0,
                 'download_limit' => 0,
                 'downloads_remaining' => 0,
+                'daily_download_limit' => 0,
+                'daily_downloads_used' => 0,
+                'daily_downloads_remaining' => null,
+                'is_daily_exhausted' => false,
                 'reset_date' => null,
                 'ends_at' => null,
                 'is_exhausted' => false,
@@ -46,6 +50,10 @@ class SubscriptionService
                 'downloads_used' => 0,
                 'download_limit' => 0,
                 'downloads_remaining' => 0,
+                'daily_download_limit' => 0,
+                'daily_downloads_used' => 0,
+                'daily_downloads_remaining' => null,
+                'is_daily_exhausted' => false,
                 'reset_date' => null,
                 'ends_at' => null,
                 'is_exhausted' => false,
@@ -62,12 +70,17 @@ class SubscriptionService
                     'slug' => $subscription->plan->slug,
                     'billing_interval' => $subscription->plan->billing_interval,
                     'download_limit' => $subscription->plan->download_limit,
+                    'daily_download_limit' => $subscription->plan->resolvedDailyLimit(),
                     'quota_reset_interval' => $subscription->plan->quota_reset_interval,
                     'billing_price_paise' => $subscription->plan->billing_price_paise,
                 ] : null,
                 'downloads_used' => 0,
                 'download_limit' => $subscription->plan?->download_limit ?? 0,
                 'downloads_remaining' => 0,
+                'daily_download_limit' => $subscription->plan?->resolvedDailyLimit() ?? 0,
+                'daily_downloads_used' => 0,
+                'daily_downloads_remaining' => 0,
+                'is_daily_exhausted' => false,
                 'reset_date' => null,
                 'ends_at' => $subscription->ends_at?->toIso8601String(),
                 'is_exhausted' => false,
@@ -81,9 +94,10 @@ class SubscriptionService
         $dailyLimit = $subscription->plan?->resolvedDailyLimit() ?? 0;
         $dailyUsed = $dailyLimit > 0 ? $this->dailyDownloadsUsed($user->id, $subscription->id) : 0;
         $dailyRemaining = $dailyLimit > 0 ? max(0, $dailyLimit - $dailyUsed) : null;
+        $isDailyExhausted = $dailyLimit > 0 && $dailyRemaining <= 0;
 
         if ($dailyLimit > 0) {
-            if ($dailyRemaining <= 0) {
+            if ($isDailyExhausted) {
                 $isExhausted = true;
             }
             $remaining = $remaining === null
@@ -111,6 +125,7 @@ class SubscriptionService
             'daily_download_limit' => $dailyLimit,
             'daily_downloads_used' => $dailyUsed,
             'daily_downloads_remaining' => $dailyRemaining,
+            'is_daily_exhausted' => $isDailyExhausted,
             'reset_date' => $usage->period_end?->toIso8601String(),
             'ends_at' => $subscription->ends_at?->toIso8601String(),
             'is_exhausted' => $isExhausted,
@@ -285,8 +300,14 @@ class SubscriptionService
             }
 
             $dailyLimit = $subscription->plan?->resolvedDailyLimit() ?? 0;
-            if (! $recentSameDownload && $dailyLimit > 0 && $this->dailyDownloadsUsed($user->id, $subscription->id) >= $dailyLimit) {
-                throw new HttpException(403, "Daily download limit of {$dailyLimit} files reached for today. Resets tomorrow or upgrade to Full Subscription.");
+            if (! $recentSameDownload && $dailyLimit > 0) {
+                $usedToday = $this->dailyDownloadsUsed($user->id, $subscription->id);
+                if ($usedToday >= $dailyLimit) {
+                    throw new HttpException(
+                        403,
+                        "Daily download limit reached ({$usedToday}/{$dailyLimit} assets downloaded today). Please try again tomorrow — your daily quota resets at midnight, or upgrade to Full Subscription for unlimited downloads."
+                    );
+                }
             }
 
             // Prepare/verify file delivery BEFORE committing the credit deduction

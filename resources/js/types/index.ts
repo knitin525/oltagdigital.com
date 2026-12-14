@@ -62,6 +62,7 @@ export interface SubscriptionPlanSummary {
     slug: string;
     billing_interval: 'monthly' | 'yearly' | 'lifetime' | 'free';
     download_limit: number;
+    daily_download_limit?: number;
     quota_reset_interval: 'monthly' | 'yearly' | 'never';
     billing_price_paise: number;
 }
@@ -74,6 +75,10 @@ export interface SubscriptionQuotaSummary {
     downloads_used: number;
     download_limit: number;
     downloads_remaining: number | null;
+    daily_download_limit?: number;
+    daily_downloads_used?: number;
+    daily_downloads_remaining?: number | null;
+    is_daily_exhausted?: boolean;
     reset_date: string | null;
     ends_at: string | null;
     is_exhausted: boolean;

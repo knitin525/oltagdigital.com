@@ -65,11 +65,23 @@ class DownloadController extends Controller
                         return redirect()->route('pricing')->with('error', 'An active subscription is required to download this asset.');
                     }
                     if ($quota['is_exhausted']) {
+                        $isDaily = (bool) ($quota['is_daily_exhausted'] ?? false);
+                        $dailyLimit = (int) ($quota['daily_download_limit'] ?? 0);
+                        $dailyUsed = (int) ($quota['daily_downloads_used'] ?? $dailyLimit);
+                        $message = $isDaily
+                            ? "Daily download limit reached ({$dailyUsed}/{$dailyLimit} assets downloaded today). Please try again tomorrow — your daily limit resets at midnight, or upgrade to Full Subscription."
+                            : 'Download limit reached for your current billing period. Upgrade your plan to continue.';
+
                         if ($request->expectsJson()) {
-                            return response()->json(['message' => 'Download limit reached for your current billing period.'], 403);
+                            return response()->json([
+                                'message' => $message,
+                                'quota_reason' => $isDaily ? 'daily_limit' : 'period_limit',
+                                'daily_download_limit' => $dailyLimit,
+                                'daily_downloads_used' => $dailyUsed,
+                            ], 403);
                         }
 
-                        return back()->with('error', 'Download limit reached for your current period. Upgrade your plan to continue.');
+                        return back()->with('error', $message);
                     }
                 }
             }

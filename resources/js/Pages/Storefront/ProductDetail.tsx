@@ -302,13 +302,25 @@ export default function ProductDetail({
                 return;
             }
             if (res.status === 403) {
-                router.visit('/pricing');
+                const body = await res.json().catch(() => ({}));
+                if (body?.quota_reason === 'daily_limit' || body?.message) {
+                    setDownloadError(
+                        body.message ||
+                            'Daily download limit reached. Please try again tomorrow or upgrade your plan.'
+                    );
+                    router.reload({ only: ['subscriptionQuota', 'downloadState'] });
+                } else {
+                    router.visit('/pricing');
+                }
                 return;
             }
             const json = await res.json();
             if (res.ok && json?.download_url) {
                 window.location.href = json.download_url;
-                setTimeout(() => router.reload({ only: ['subscriptionQuota'] }), 1200);
+                setTimeout(
+                    () => router.reload({ only: ['subscriptionQuota', 'downloadState'] }),
+                    1200
+                );
             } else {
                 router.visit(`/products/${relatedAudio.slug}`);
             }
@@ -347,12 +359,16 @@ export default function ProductDetail({
             if (res.status === 403) {
                 const body = await res.json().catch(() => ({}));
                 setDownloadError(body.message || 'Active subscription required.');
+                router.reload({ only: ['subscriptionQuota', 'downloadState'] });
                 return;
             }
             const data = await res.json();
             if (data.download_url) {
                 window.location.href = data.download_url;
-                setTimeout(() => router.reload({ only: ['subscriptionQuota'] }), 1200);
+                setTimeout(
+                    () => router.reload({ only: ['subscriptionQuota', 'downloadState'] }),
+                    1200
+                );
             } else {
                 setDownloadError('Unable to generate download link.');
             }
@@ -409,6 +425,47 @@ export default function ProductDetail({
         }
 
         if (downloadState === 'quota_exhausted') {
+            if (subscriptionQuota?.is_daily_exhausted) {
+                const limit = subscriptionQuota.daily_download_limit ?? 5;
+                const used = subscriptionQuota.daily_downloads_used ?? limit;
+                return (
+                    <div className="space-y-3">
+                        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-1.5">
+                            <div className="flex items-center gap-2 font-display font-bold text-sm text-amber-900">
+                                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                                <span>
+                                    Today’s Download Limit Reached ({used}/{limit} Assets Used)
+                                </span>
+                            </div>
+                            <p className="text-xs text-amber-900/90 leading-relaxed">
+                                You’ve already downloaded <strong>{limit} assets today</strong> on
+                                your <strong>{subscriptionQuota.plan?.name || 'Starter Plan'}</strong>
+                                . Please try again <strong>tomorrow</strong> when your daily quota
+                                resets, or upgrade to Full Subscription for unlimited downloads.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                            <button
+                                type="button"
+                                disabled
+                                className="flex-1 py-3 px-4 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-not-allowed"
+                            >
+                                <AlertCircle className="w-4 h-4 shrink-0" />
+                                <span>Daily Limit Reached — Try Tomorrow</span>
+                            </button>
+                            <Link
+                                href="/pricing"
+                                className="py-3 px-4 rounded-xl bg-[#28A745] hover:bg-[#218838] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                            >
+                                <Crown className="w-4 h-4 shrink-0" />
+                                <span>Upgrade Plan</span>
+                            </Link>
+                        </div>
+                    </div>
+                );
+            }
+
             return (
                 <Link
                     href="/pricing"
@@ -726,14 +783,33 @@ export default function ProductDetail({
                             </div>
 
                             {!isFree && subscriptionQuota?.has_active_subscription && (
-                                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-zinc-700 flex items-center justify-between">
+                                <div
+                                    className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                                        subscriptionQuota.is_daily_exhausted
+                                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                            : 'bg-emerald-50/70 border-emerald-200 text-zinc-700'
+                                    }`}
+                                >
                                     <span>
-                                        Plan: <strong className="text-zinc-900">{subscriptionQuota.plan?.name}</strong>
+                                        Plan:{' '}
+                                        <strong className="text-zinc-900">
+                                            {subscriptionQuota.plan?.name}
+                                        </strong>
                                     </span>
-                                    <span className="font-semibold text-[#28A745]">
-                                        {subscriptionQuota.downloads_remaining === null
-                                            ? 'Unlimited downloads'
-                                            : `${subscriptionQuota.downloads_remaining} downloads remaining`}
+                                    <span
+                                        className={`font-semibold ${
+                                            subscriptionQuota.is_daily_exhausted
+                                                ? 'text-amber-700'
+                                                : 'text-[#28A745]'
+                                        }`}
+                                    >
+                                        {(subscriptionQuota.daily_download_limit ?? 0) > 0
+                                            ? (subscriptionQuota.daily_downloads_remaining ?? 0) > 0
+                                                ? `${subscriptionQuota.daily_downloads_remaining} of ${subscriptionQuota.daily_download_limit} left today`
+                                                : `0 of ${subscriptionQuota.daily_download_limit} left today (Try tomorrow)`
+                                            : subscriptionQuota.downloads_remaining === null
+                                              ? 'Unlimited downloads'
+                                              : `${subscriptionQuota.downloads_remaining} downloads remaining`}
                                     </span>
                                 </div>
                             )}
