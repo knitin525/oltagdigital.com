@@ -172,9 +172,6 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                             <Link href="/categories" className="hover:text-[#28A745] transition-colors">
                                 Categories
                             </Link>
-                            <Link href="/pricing" className="hover:text-[#28A745] transition-colors">
-                                Pricing
-                            </Link>
                             <Link href="/support" className="hover:text-[#28A745] transition-colors">
                                 Support
                             </Link>
@@ -311,15 +308,12 @@ export default function StorefrontLayout({ children, initialSearch = '' }: Props
                                 className="w-full bg-zinc-100 border border-zinc-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-zinc-900"
                             />
                         </form>
-                        <div className="grid grid-cols-2 gap-2 text-sm font-medium">
+                        <div className="grid grid-cols-3 gap-2 text-sm font-medium text-center">
                             <Link href="/explore" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Explore
                             </Link>
                             <Link href="/categories" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Categories
-                            </Link>
-                            <Link href="/pricing" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
-                                Pricing
                             </Link>
                             <Link href="/support" className="px-3 py-2 rounded-lg bg-zinc-100 text-zinc-800">
                                 Support
