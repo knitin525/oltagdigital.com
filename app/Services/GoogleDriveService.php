@@ -150,10 +150,12 @@ class GoogleDriveService
      *
      * @return array<int, array{id: string, name: string, webViewLink?: string}>
      */
-    public function listFolders(): array
+    public function listFolders(?string $parentFolderId = null): array
     {
         $token = $this->getValidAccessToken();
-        $folderId = $this->resolveConfiguredFolderId();
+        $folderId = $parentFolderId !== null
+            ? ($parentFolderId === 'root' ? 'root' : $this->resolveConfiguredFolderId($parentFolderId))
+            : $this->resolveConfiguredFolderId();
 
         if ($folderId !== '') {
             $response = $this->querySubfolders($token, $folderId);
@@ -161,7 +163,7 @@ class GoogleDriveService
                 return $response->json('files', []);
             }
 
-            if ($response->status() !== 404) {
+            if ($response->status() !== 404 || $parentFolderId !== null) {
                 throw new RuntimeException('Unable to list Google Drive folders: '.$response->body());
             }
         }
@@ -176,6 +178,104 @@ class GoogleDriveService
         }
 
         return $fallbackResponse->json('files', []);
+    }
+
+    /**
+     * Browse a Google Drive folder (including nested subfolders, files, and breadcrumbs).
+     *
+     * @return array{
+     *     rootFolder: array{id: string, name: string},
+     *     currentFolder: array{id: string, name: string},
+     *     breadcrumbs: array<int, array{id: string, name: string}>,
+     *     folders: array<int, array<string, mixed>>,
+     *     files: array<int, array<string, mixed>>
+     * }
+     */
+    public function browseFolder(?string $folderId = null, ?string $query = null): array
+    {
+        $token = $this->getValidAccessToken();
+        $configuredId = $this->resolveConfiguredFolderId();
+        $defaultRootId = $configuredId !== '' ? $configuredId : ($this->findOltagAssetsFolderId($token) ?? 'root');
+
+        $requested = trim((string) ($folderId ?? ''));
+        if ($requested === 'root') {
+            $targetId = 'root';
+        } elseif ($requested !== '') {
+            $this->assertValidDriveId($requested);
+            $targetId = $requested;
+        } else {
+            $targetId = $defaultRootId;
+        }
+
+        $trimmedQuery = trim((string) ($query ?? ''));
+
+        if ($trimmedQuery !== '') {
+            $escaped = str_replace("'", "\\'", $trimmedQuery);
+            $folderRes = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+                'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and name contains '{$escaped}'",
+                'pageSize' => 40,
+                'fields' => 'files(id,name,mimeType,modifiedTime,webViewLink,parents)',
+                'orderBy' => 'name',
+            ]);
+            $fileRes = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+                'q' => "trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains '{$escaped}'",
+                'pageSize' => 60,
+                'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
+                'orderBy' => 'modifiedTime desc',
+            ]);
+
+            if (! $folderRes->successful() || ! $fileRes->successful()) {
+                $err = ! $fileRes->successful() ? $fileRes->body() : $folderRes->body();
+                throw new RuntimeException('Unable to search Google Drive: '.$err);
+            }
+
+            $breadcrumbs = $this->buildFolderBreadcrumbs($token, $targetId, $defaultRootId);
+            $current = $breadcrumbs[count($breadcrumbs) - 1] ?? ['id' => $targetId, 'name' => 'Google Drive'];
+
+            return [
+                'rootFolder' => ['id' => $defaultRootId, 'name' => $defaultRootId === 'root' ? 'My Drive' : ($breadcrumbs[0]['name'] ?? 'Drive Root')],
+                'currentFolder' => $current,
+                'breadcrumbs' => $breadcrumbs,
+                'folders' => $folderRes->json('files', []),
+                'files' => $fileRes->json('files', []),
+            ];
+        }
+
+        $foldersRes = $this->querySubfolders($token, $targetId);
+        if ($foldersRes->status() === 404 && $requested === '') {
+            $fallbackId = $this->findOltagAssetsFolderId($token) ?? 'root';
+            if ($fallbackId !== $targetId) {
+                $targetId = $fallbackId;
+                $defaultRootId = $fallbackId;
+                $foldersRes = $this->querySubfolders($token, $targetId);
+            }
+        }
+
+        if (! $foldersRes->successful()) {
+            throw new RuntimeException('Unable to list Google Drive folders: '.$foldersRes->body());
+        }
+
+        $filesRes = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
+            'q' => "trashed = false and mimeType != 'application/vnd.google-apps.folder' and '{$targetId}' in parents",
+            'pageSize' => 100,
+            'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
+            'orderBy' => 'name',
+        ]);
+
+        if (! $filesRes->successful()) {
+            throw new RuntimeException('Unable to list Google Drive files: '.$filesRes->body());
+        }
+
+        $breadcrumbs = $this->buildFolderBreadcrumbs($token, $targetId, $defaultRootId);
+        $current = $breadcrumbs[count($breadcrumbs) - 1] ?? ['id' => $targetId, 'name' => 'Google Drive'];
+
+        return [
+            'rootFolder' => ['id' => $defaultRootId, 'name' => $defaultRootId === 'root' ? 'My Drive' : ($breadcrumbs[0]['name'] ?? 'Drive Root')],
+            'currentFolder' => $current,
+            'breadcrumbs' => $breadcrumbs,
+            'folders' => $foldersRes->json('files', []),
+            'files' => $filesRes->json('files', []),
+        ];
     }
 
     public function listFiles(?string $query = null): array
@@ -378,7 +478,9 @@ class GoogleDriveService
     public function findOrCreateSubfolder(string $folderName, ?string $parentFolderId = null): string
     {
         $token = $this->getValidAccessToken();
-        $parentId = $this->resolveConfiguredFolderId($parentFolderId);
+        $parentId = $parentFolderId === 'root'
+            ? 'root'
+            : $this->resolveConfiguredFolderId($parentFolderId);
 
         if ($parentId === '' && $parentFolderId === null) {
             $parentId = $this->findOrCreateRootAssetsFolderId($token);
@@ -509,9 +611,62 @@ class GoogleDriveService
         return Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
             'q' => implode(' and ', $qParts),
             'pageSize' => 100,
-            'fields' => 'files(id,name,webViewLink)',
+            'fields' => 'files(id,name,mimeType,modifiedTime,webViewLink)',
             'orderBy' => 'name',
         ]);
+    }
+
+    /**
+     * Build breadcrumb chain from root up to the target folder ID.
+     *
+     * @return array<int, array{id: string, name: string}>
+     */
+    private function buildFolderBreadcrumbs(string $token, string $targetId, string $stopAtId): array
+    {
+        if ($targetId === 'root') {
+            return [['id' => 'root', 'name' => 'My Drive']];
+        }
+
+        $chain = [];
+        $cursor = $targetId;
+        $visited = [];
+
+        for ($depth = 0; $depth < 10 && $cursor !== '' && ! isset($visited[$cursor]); $depth++) {
+            $visited[$cursor] = true;
+            if ($cursor === 'root') {
+                array_unshift($chain, ['id' => 'root', 'name' => 'My Drive']);
+                break;
+            }
+
+            $metaRes = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$cursor}", [
+                'fields' => 'id,name,parents',
+            ]);
+            if (! $metaRes->successful()) {
+                break;
+            }
+
+            $meta = $metaRes->json();
+            array_unshift($chain, [
+                'id' => (string) ($meta['id'] ?? $cursor),
+                'name' => (string) ($meta['name'] ?? 'Folder'),
+            ]);
+
+            if ($cursor === $stopAtId) {
+                break;
+            }
+
+            $parents = $meta['parents'] ?? [];
+            $cursor = ! empty($parents[0]) ? (string) $parents[0] : '';
+        }
+
+        if ($chain === []) {
+            $chain[] = [
+                'id' => $targetId,
+                'name' => $targetId === $stopAtId ? 'Drive Folder' : 'Folder',
+            ];
+        }
+
+        return $chain;
     }
 
     private function findOltagAssetsFolderId(string $token): ?string

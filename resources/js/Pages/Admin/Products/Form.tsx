@@ -1,17 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
+    Check,
     ChevronDown,
+    ChevronRight,
     ChevronUp,
     ExternalLink,
+    File as FileIcon,
     FileArchive,
+    Folder,
+    FolderOpen,
+    FolderPlus,
     HardDrive,
     Image as ImageIcon,
     Lock,
     Music,
+    RefreshCw,
+    Search,
     Sparkles,
     Trash2,
     Upload,
+    X,
 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatBytes } from '@/lib/format';
@@ -77,6 +86,23 @@ interface ProductData {
 interface DriveFolder {
     id: string;
     name: string;
+    modifiedTime?: string;
+    webViewLink?: string;
+}
+
+interface DriveFileItem {
+    id: string;
+    name: string;
+    mimeType?: string;
+    size?: string | number;
+    modifiedTime?: string;
+    webViewLink?: string;
+    parents?: string[];
+}
+
+interface DriveBreadcrumb {
+    id: string;
+    name: string;
 }
 
 interface AudioOption {
@@ -113,6 +139,19 @@ function ProductFormInner({
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [showManualThumb, setShowManualThumb] = useState(false);
     const [showDrivePicker, setShowDrivePicker] = useState(false);
+    const [showDriveBrowser, setShowDriveBrowser] = useState(false);
+    const [driveLoading, setDriveLoading] = useState(false);
+    const [driveError, setDriveError] = useState<string | null>(null);
+    const [driveSearch, setDriveSearch] = useState('');
+    const [driveCurrentFolder, setDriveCurrentFolder] = useState<DriveBreadcrumb | null>(null);
+    const [driveBreadcrumbs, setDriveBreadcrumbs] = useState<DriveBreadcrumb[]>([]);
+    const [driveBrowserFolders, setDriveBrowserFolders] = useState<DriveFolder[]>([]);
+    const [driveBrowserFiles, setDriveBrowserFiles] = useState<DriveFileItem[]>([]);
+    const [selectedDrivePath, setSelectedDrivePath] = useState<string>('');
+    const [selectedUploadFolderPath, setSelectedUploadFolderPath] = useState<string>('');
+    const [showNewFolderInput, setShowNewFolderInput] = useState(false);
+    const [newFolderName, setNewFolderName] = useState('');
+    const [creatingFolder, setCreatingFolder] = useState(false);
     const [fileInputKey, setFileInputKey] = useState(0);
     const [manualThumbChosen, setManualThumbChosen] = useState(false);
     const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | null>(null);
@@ -215,6 +254,99 @@ function ProductFormInner({
             }
         };
     }, []);
+
+    const fetchDriveBrowse = async (folderId?: string, queryText?: string) => {
+        setDriveLoading(true);
+        setDriveError(null);
+        try {
+            const params = new URLSearchParams();
+            if (folderId !== undefined && folderId !== '') {
+                params.set('folder_id', folderId);
+            }
+            if (queryText && queryText.trim() !== '') {
+                params.set('q', queryText.trim());
+            }
+            const qs = params.toString();
+            const res = await fetch(`/admin/google-drive/browse${qs ? `?${qs}` : ''}`, {
+                headers: { Accept: 'application/json' },
+            });
+            const payload = await res.json();
+            if (!res.ok) {
+                throw new Error(payload?.message || 'Unable to load Google Drive folders.');
+            }
+            setDriveCurrentFolder(payload.currentFolder ?? null);
+            setDriveBreadcrumbs(Array.isArray(payload.breadcrumbs) ? payload.breadcrumbs : []);
+            setDriveBrowserFolders(Array.isArray(payload.folders) ? payload.folders : []);
+            setDriveBrowserFiles(Array.isArray(payload.files) ? payload.files : []);
+        } catch (err) {
+            setDriveError(err instanceof Error ? err.message : 'Unable to browse Google Drive.');
+        } finally {
+            setDriveLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (!showDriveBrowser) return;
+        const timer = setTimeout(() => {
+            fetchDriveBrowse(driveCurrentFolder?.id, driveSearch);
+        }, driveSearch.trim() ? 300 : 0);
+        return () => clearTimeout(timer);
+    }, [showDriveBrowser, driveSearch]);
+
+    const handleSelectDriveFile = (file: DriveFileItem) => {
+        const ext = file.name.split('.').pop()?.toUpperCase() ?? '';
+        const pathParts = driveSearch.trim()
+            ? [file.name]
+            : [...driveBreadcrumbs.map((b) => b.name), file.name];
+        setSelectedDrivePath(pathParts.join(' / '));
+        setData((prev) => ({
+            ...prev,
+            google_drive_file_input: file.id,
+            google_drive_file_name: file.name,
+            file_format: prev.file_format || (ext.length <= 8 ? ext : ''),
+        }));
+    };
+
+    const handleUseCurrentFolderForUpload = () => {
+        if (!driveCurrentFolder) return;
+        const pathLabel = driveBreadcrumbs.map((b) => b.name).join(' / ') || driveCurrentFolder.name;
+        setSelectedUploadFolderPath(pathLabel);
+        setData('google_drive_folder_id', driveCurrentFolder.id);
+    };
+
+    const handleCreateSubfolder = async () => {
+        const trimmed = newFolderName.trim();
+        if (!trimmed || creatingFolder) return;
+        setCreatingFolder(true);
+        setDriveError(null);
+        try {
+            const csrf =
+                document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+            const res = await fetch('/admin/google-drive/folders', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                },
+                body: JSON.stringify({
+                    name: trimmed,
+                    parent_id: driveCurrentFolder?.id || undefined,
+                }),
+            });
+            const payload = await res.json();
+            if (!res.ok) {
+                throw new Error(payload?.message || 'Unable to create subfolder.');
+            }
+            setNewFolderName('');
+            setShowNewFolderInput(false);
+            await fetchDriveBrowse(driveCurrentFolder?.id, '');
+        } catch (err) {
+            setDriveError(err instanceof Error ? err.message : 'Unable to create subfolder.');
+        } finally {
+            setCreatingFolder(false);
+        }
+    };
 
     const setPreviewFromFile = (file: File | null) => {
         if (thumbObjectUrlRef.current) {
@@ -597,9 +729,9 @@ function ProductFormInner({
                                     {showDrivePicker ? 'Hide Google Drive Options' : '+ Link or Upload to Google Drive'}
                                 </button>
                                 {showDrivePicker && (
-                                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-zinc-50 border border-zinc-200">
+                                    <div className="mt-3 space-y-3 p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
                                         {googleDriveCanUpload && (
-                                            <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs text-zinc-700">
+                                            <label className="inline-flex items-center gap-2 text-xs text-zinc-700">
                                                 <input
                                                     type="checkbox"
                                                     checked={data.upload_to_google_drive}
@@ -610,29 +742,307 @@ function ProductFormInner({
                                                 Upload new files directly to Google Drive
                                             </label>
                                         )}
-                                        <select
-                                            value={data.google_drive_folder_id}
-                                            onChange={(e) =>
-                                                setData('google_drive_folder_id', e.target.value)
-                                            }
-                                            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs bg-white"
-                                        >
-                                            <option value="">Auto-select Drive folder</option>
-                                            {googleDriveFolders.map((folder) => (
-                                                <option key={folder.id} value={folder.id}>
-                                                    {folder.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <input
-                                            type="text"
-                                            value={data.google_drive_file_input}
-                                            onChange={(e) =>
-                                                setData('google_drive_file_input', e.target.value)
-                                            }
-                                            placeholder="Or paste Google Drive File ID / URL"
-                                            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs bg-white"
-                                        />
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                                                    Upload Target Folder
+                                                </label>
+                                                <select
+                                                    value={data.google_drive_folder_id}
+                                                    onChange={(e) => {
+                                                        setData('google_drive_folder_id', e.target.value);
+                                                        setSelectedUploadFolderPath('');
+                                                    }}
+                                                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs bg-white"
+                                                >
+                                                    <option value="">Auto-select Drive folder</option>
+                                                    {selectedUploadFolderPath &&
+                                                        data.google_drive_folder_id &&
+                                                        !googleDriveFolders.some(
+                                                            (f) => f.id === data.google_drive_folder_id
+                                                        ) && (
+                                                            <option value={data.google_drive_folder_id}>
+                                                                {selectedUploadFolderPath}
+                                                            </option>
+                                                        )}
+                                                    {googleDriveFolders.map((folder) => (
+                                                        <option key={folder.id} value={folder.id}>
+                                                            {folder.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                                                    Link Existing Drive File (ID / URL or Pick Below)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={data.google_drive_file_input}
+                                                    onChange={(e) => {
+                                                        setData((prev) => ({
+                                                            ...prev,
+                                                            google_drive_file_input: e.target.value,
+                                                            google_drive_file_name: '',
+                                                        }));
+                                                        setSelectedDrivePath('');
+                                                    }}
+                                                    placeholder="Paste File ID / URL or pick from Drive browser"
+                                                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs bg-white"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {(data.google_drive_file_input || selectedDrivePath) && (
+                                            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <Check className="w-3.5 h-3.5 text-[#28A745] shrink-0" />
+                                                    <span className="font-medium text-zinc-800 truncate">
+                                                        {selectedDrivePath ||
+                                                            data.google_drive_file_name ||
+                                                            data.google_drive_file_input}
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setData((prev) => ({
+                                                            ...prev,
+                                                            google_drive_file_input: '',
+                                                            google_drive_file_name: '',
+                                                        }));
+                                                        setSelectedDrivePath('');
+                                                    }}
+                                                    className="text-zinc-500 hover:text-rose-600 shrink-0"
+                                                    title="Clear selected Drive file"
+                                                >
+                                                    <X className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const next = !showDriveBrowser;
+                                                    setShowDriveBrowser(next);
+                                                    if (next && driveBreadcrumbs.length === 0) {
+                                                        fetchDriveBrowse();
+                                                    }
+                                                }}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-zinc-300 hover:border-[#28A745] text-xs font-semibold text-zinc-800 transition-colors"
+                                            >
+                                                <FolderOpen className="w-3.5 h-3.5 text-[#28A745]" />
+                                                {showDriveBrowser
+                                                    ? 'Close Drive Folder Browser'
+                                                    : 'Browse Drive Folders & Subfolders'}
+                                            </button>
+                                            <span className="text-[11px] text-zinc-500">
+                                                Navigate folders/subfolders to select a target file or upload path
+                                            </span>
+                                        </div>
+
+                                        {showDriveBrowser && (
+                                            <div className="rounded-xl bg-white border border-zinc-200 overflow-hidden">
+                                                {/* Browser Header: Breadcrumbs & Actions */}
+                                                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 bg-zinc-50 border-b border-zinc-200">
+                                                    <div className="flex items-center flex-wrap gap-1 text-xs min-w-0">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setDriveSearch('');
+                                                                fetchDriveBrowse('root', '');
+                                                            }}
+                                                            className="px-2 py-0.5 rounded hover:bg-zinc-200/70 font-medium text-zinc-600"
+                                                            title="Browse entire My Drive"
+                                                        >
+                                                            My Drive
+                                                        </button>
+                                                        {driveBreadcrumbs.map((crumb, idx) => (
+                                                            <React.Fragment key={crumb.id}>
+                                                                <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setDriveSearch('');
+                                                                        fetchDriveBrowse(crumb.id, '');
+                                                                    }}
+                                                                    className={`px-2 py-0.5 rounded truncate max-w-[160px] ${
+                                                                        idx === driveBreadcrumbs.length - 1
+                                                                            ? 'bg-emerald-50 text-[#28A745] font-semibold'
+                                                                            : 'hover:bg-zinc-200/70 text-zinc-700 font-medium'
+                                                                    }`}
+                                                                >
+                                                                    {crumb.name}
+                                                                </button>
+                                                            </React.Fragment>
+                                                        ))}
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5">
+                                                        {driveCurrentFolder && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleUseCurrentFolderForUpload}
+                                                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#28A745] text-[11px] font-semibold border border-emerald-200"
+                                                            >
+                                                                Use This Folder for Upload
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowNewFolderInput(!showNewFolderInput)}
+                                                            className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-100 text-zinc-600"
+                                                            title="Create subfolder here"
+                                                        >
+                                                            <FolderPlus className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                fetchDriveBrowse(driveCurrentFolder?.id, driveSearch)
+                                                            }
+                                                            className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-100 text-zinc-600"
+                                                            title="Refresh folder"
+                                                        >
+                                                            <RefreshCw
+                                                                className={`w-3.5 h-3.5 ${driveLoading ? 'animate-spin' : ''}`}
+                                                            />
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Search + Optional New Subfolder Bar */}
+                                                <div className="p-2.5 border-b border-zinc-100 space-y-2">
+                                                    <div className="relative">
+                                                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                                        <input
+                                                            type="text"
+                                                            value={driveSearch}
+                                                            onChange={(e) => setDriveSearch(e.target.value)}
+                                                            placeholder="Search files or folders across Drive..."
+                                                            className="w-full rounded-lg border border-zinc-200 pl-8 pr-7 py-1.5 text-xs focus:border-[#28A745] outline-none"
+                                                        />
+                                                        {driveSearch && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDriveSearch('')}
+                                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
+                                                            >
+                                                                <X className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    {showNewFolderInput && (
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="text"
+                                                                value={newFolderName}
+                                                                onChange={(e) => setNewFolderName(e.target.value)}
+                                                                placeholder="New subfolder name..."
+                                                                className="flex-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                disabled={creatingFolder || !newFolderName.trim()}
+                                                                onClick={handleCreateSubfolder}
+                                                                className="px-3 py-1.5 rounded-lg bg-[#28A745] text-white text-xs font-semibold disabled:opacity-50"
+                                                            >
+                                                                {creatingFolder ? 'Creating...' : 'Create'}
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {driveError && (
+                                                    <div className="px-3 py-2 bg-rose-50 text-rose-700 text-xs border-b border-rose-100">
+                                                        {driveError}
+                                                    </div>
+                                                )}
+
+                                                {/* Browser Contents: Subfolders + Files */}
+                                                <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100">
+                                                    {driveLoading ? (
+                                                        <div className="p-6 text-center text-xs text-zinc-500">
+                                                            Loading Google Drive items...
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            {driveBrowserFolders.map((folder) => (
+                                                                <button
+                                                                    key={folder.id}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setDriveSearch('');
+                                                                        fetchDriveBrowse(folder.id, '');
+                                                                    }}
+                                                                    className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-zinc-50 transition-colors"
+                                                                >
+                                                                    <div className="flex items-center gap-2.5 min-w-0">
+                                                                        <Folder className="w-4 h-4 text-amber-500 shrink-0" />
+                                                                        <span className="text-xs font-medium text-zinc-800 truncate">
+                                                                            {folder.name}
+                                                                        </span>
+                                                                    </div>
+                                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 shrink-0">
+                                                                        Open
+                                                                        <ChevronRight className="w-3.5 h-3.5" />
+                                                                    </span>
+                                                                </button>
+                                                            ))}
+
+                                                            {driveBrowserFiles.map((file) => {
+                                                                const isSelected = data.google_drive_file_input === file.id;
+                                                                const sizeNum = Number(file.size ?? 0);
+                                                                return (
+                                                                    <div
+                                                                        key={file.id}
+                                                                        className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
+                                                                            isSelected ? 'bg-emerald-50/70' : 'hover:bg-zinc-50'
+                                                                        }`}
+                                                                    >
+                                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                                            <FileIcon className="w-4 h-4 text-blue-500 shrink-0" />
+                                                                            <div className="min-w-0">
+                                                                                <div className="font-medium text-zinc-800 truncate">
+                                                                                    {file.name}
+                                                                                </div>
+                                                                                <div className="text-[11px] text-zinc-400">
+                                                                                    {sizeNum > 0 ? formatBytes(sizeNum) : 'Drive File'}
+                                                                                    {file.mimeType ? ` · ${file.mimeType}` : ''}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleSelectDriveFile(file)}
+                                                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
+                                                                                isSelected
+                                                                                    ? 'bg-[#28A745] text-white'
+                                                                                    : 'bg-zinc-100 hover:bg-[#28A745] text-zinc-700 hover:text-white'
+                                                                            }`}
+                                                                        >
+                                                                            {isSelected ? 'Selected' : 'Select File'}
+                                                                        </button>
+                                                                    </div>
+                                                                );
+                                                            })}
+
+                                                            {driveBrowserFolders.length === 0 &&
+                                                                driveBrowserFiles.length === 0 && (
+                                                                    <div className="p-6 text-center text-xs text-zinc-500">
+                                                                        No folders or files found in this location.
+                                                                    </div>
+                                                                )}
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

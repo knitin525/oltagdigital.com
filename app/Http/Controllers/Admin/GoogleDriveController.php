@@ -76,14 +76,46 @@ class GoogleDriveController extends Controller
         }
     }
 
-    public function listFolders(GoogleDriveService $drive): JsonResponse
+    public function browse(Request $request, GoogleDriveService $drive): JsonResponse
+    {
+        if (! $drive->isConnected()) {
+            return response()->json([
+                'message' => 'Google Drive is not connected.',
+                'folders' => [],
+                'files' => [],
+                'breadcrumbs' => [],
+            ], 422);
+        }
+
+        try {
+            $data = $drive->browseFolder(
+                $request->query('folder_id'),
+                $request->query('q')
+            );
+
+            return response()->json($data);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'folders' => [],
+                'files' => [],
+                'breadcrumbs' => [],
+            ], 500);
+        }
+    }
+
+    public function listFolders(Request $request, GoogleDriveService $drive): JsonResponse
     {
         if (! $drive->isConnected()) {
             return response()->json(['message' => 'Google Drive is not connected.', 'folders' => []], 422);
         }
 
         try {
-            return response()->json(['folders' => $drive->listFolders()]);
+            $parentId = $request->query('parent_id');
+
+            return response()->json([
+                'folders' => $drive->listFolders(is_string($parentId) && $parentId !== '' ? $parentId : null),
+            ]);
         } catch (\Throwable $e) {
             return response()->json(['message' => $e->getMessage(), 'folders' => []], 500);
         }
@@ -97,18 +129,23 @@ class GoogleDriveController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:1', 'max:100'],
+            'parent_id' => ['nullable', 'string', 'max:128'],
         ]);
 
         $name = trim($validated['name']);
+        $parentId = isset($validated['parent_id']) && trim((string) $validated['parent_id']) !== ''
+            ? trim((string) $validated['parent_id'])
+            : null;
 
         try {
-            $folderId = $drive->findOrCreateSubfolder($name);
-            $folders = $drive->listFolders();
+            $folderId = $drive->findOrCreateSubfolder($name, $parentId);
+            $folders = $drive->listFolders($parentId);
 
             return response()->json([
                 'folder' => [
                     'id' => $folderId,
                     'name' => $name,
+                    'parent_id' => $parentId,
                 ],
                 'folders' => $folders,
             ], 201);

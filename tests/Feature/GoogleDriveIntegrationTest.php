@@ -378,4 +378,92 @@ class GoogleDriveIntegrationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('folders.0.name', 'Video');
     }
+
+    public function test_admin_can_browse_nested_subfolders_files_and_create_nested_subfolder(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        config(['services.google_drive.folder_id' => 'folder_RootAssets123']);
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
+        SiteSetting::setValue('google_drive_scopes', 'https://www.googleapis.com/auth/drive');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+            $q = (string) ($request['q'] ?? '');
+
+            if ($request->method() === 'GET' && str_contains($url, '/drive/v3/files/folder_SubLevel2')) {
+                return Http::response([
+                    'id' => 'folder_SubLevel2',
+                    'name' => 'Cinematic LUTs',
+                    'parents' => ['folder_SubLevel1'],
+                ], 200);
+            }
+            if ($request->method() === 'GET' && str_contains($url, '/drive/v3/files/folder_SubLevel1')) {
+                return Http::response([
+                    'id' => 'folder_SubLevel1',
+                    'name' => 'Video',
+                    'parents' => ['folder_RootAssets123'],
+                ], 200);
+            }
+            if ($request->method() === 'GET' && str_contains($url, '/drive/v3/files/folder_RootAssets123')) {
+                return Http::response([
+                    'id' => 'folder_RootAssets123',
+                    'name' => 'oltag assets',
+                    'parents' => ['root'],
+                ], 200);
+            }
+
+            if ($request->method() === 'GET' && str_contains($q, "'folder_SubLevel2' in parents") && str_contains($q, "mimeType = 'application/vnd.google-apps.folder'")) {
+                return Http::response([
+                    'files' => [['id' => 'folder_SubLevel3', 'name' => '4K Packs']],
+                ], 200);
+            }
+
+            if ($request->method() === 'GET' && str_contains($q, "'folder_SubLevel2' in parents") && str_contains($q, "mimeType != 'application/vnd.google-apps.folder'")) {
+                return Http::response([
+                    'files' => [[
+                        'id' => 'file_TargetLut999',
+                        'name' => 'teal-orange-lut.cube',
+                        'mimeType' => 'application/octet-stream',
+                        'size' => '4096',
+                    ]],
+                ], 200);
+            }
+
+            if ($request->method() === 'GET' && str_contains($q, "name = 'Teal Collection'")) {
+                return Http::response(['files' => []], 200);
+            }
+
+            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+                return Http::response(['id' => 'folder_TealCreated555', 'name' => 'Teal Collection'], 200);
+            }
+
+            return Http::response(['files' => []], 200);
+        });
+
+        $browse = $this->actingAs($admin)->getJson('/admin/google-drive/browse?folder_id=folder_SubLevel2');
+        $browse->assertOk()
+            ->assertJsonPath('currentFolder.id', 'folder_SubLevel2')
+            ->assertJsonPath('currentFolder.name', 'Cinematic LUTs')
+            ->assertJsonPath('breadcrumbs.0.name', 'oltag assets')
+            ->assertJsonPath('breadcrumbs.1.name', 'Video')
+            ->assertJsonPath('breadcrumbs.2.name', 'Cinematic LUTs')
+            ->assertJsonPath('folders.0.id', 'folder_SubLevel3')
+            ->assertJsonPath('files.0.id', 'file_TargetLut999')
+            ->assertJsonPath('files.0.name', 'teal-orange-lut.cube');
+
+        $createNested = $this->actingAs($admin)->postJson('/admin/google-drive/folders', [
+            'name' => 'Teal Collection',
+            'parent_id' => 'folder_SubLevel2',
+        ]);
+        $createNested->assertCreated()
+            ->assertJsonPath('folder.id', 'folder_TealCreated555')
+            ->assertJsonPath('folder.parent_id', 'folder_SubLevel2');
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://www.googleapis.com/drive/v3/files?fields=id,name'
+                && ($request['name'] ?? null) === 'Teal Collection'
+                && ($request['parents'] ?? null) === ['folder_SubLevel2'];
+        });
+    }
 }
