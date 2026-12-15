@@ -13,7 +13,9 @@ class ThumbnailGeneratorService
         Product $product,
         bool $forceThumbnail = false,
         ?string $uploadedVideoLocalPath = null,
-        ?string $uploadedVideoExtension = null
+        ?string $uploadedVideoExtension = null,
+        ?string $uploadedAudioLocalPath = null,
+        ?string $uploadedAudioExtension = null
     ): array {
         $product->loadMissing('activeFiles');
         $primaryFile = $product->activeFiles->first();
@@ -85,9 +87,6 @@ class ThumbnailGeneratorService
                         $audioMeta = $this->probeAudioMetadata($localPath, $ext);
                         $metadata = array_merge($metadata, $audioMeta);
                     }
-                    if ($shouldGenerateThumb) {
-                        $updates['thumbnail_source'] = 'auto_audio_icon';
-                    }
                     break;
 
                 case 'presentation':
@@ -152,6 +151,60 @@ class ThumbnailGeneratorService
                 $updates['thumbnail_path'] = 'https://img.youtube.com/vi/'.$parsed['video_id'].'/hqdefault.jpg';
                 $updates['thumbnail_source'] = 'auto_video_frame';
                 $updates['thumbnail_generated_at'] = now();
+            }
+        }
+
+        // Audio metadata & auto cover artwork fallback (supports local, Drive-uploaded, or preview audio)
+        $isAudioProduct = in_array($product->asset_type, ['music', 'sound_effect'], true)
+            || in_array($product->product_type, ['audio', 'audio_pack', 'sound_effect'], true)
+            || $product->preview_type === 'audio';
+
+        if ($isAudioProduct) {
+            $candidateAudioPath = null;
+            $candidateAudioExt = '';
+
+            if ($uploadedAudioLocalPath && is_file($uploadedAudioLocalPath)) {
+                $candidateAudioPath = $uploadedAudioLocalPath;
+                $candidateAudioExt = strtolower((string) $uploadedAudioExtension);
+            } elseif ($primaryFile && $primaryFile->storage_driver === 'local' && Storage::disk('local')->exists($primaryFile->storage_path)) {
+                $ext = strtolower(pathinfo($primaryFile->original_name, PATHINFO_EXTENSION));
+                if (in_array($ext, ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'], true)) {
+                    $candidateAudioPath = Storage::disk('local')->path($primaryFile->storage_path);
+                    $candidateAudioExt = $ext;
+                }
+            }
+
+            if ($candidateAudioPath === null) {
+                foreach ($product->preview_media ?? [] as $item) {
+                    if (($item['type'] ?? '') === 'audio' && ! empty($item['path']) && Storage::disk('public')->exists($item['path'])) {
+                        $candidateAudioPath = Storage::disk('public')->path($item['path']);
+                        $candidateAudioExt = strtolower(pathinfo($item['path'], PATHINFO_EXTENSION));
+                        break;
+                    }
+                }
+            }
+
+            if ($candidateAudioPath !== null) {
+                $audioMeta = $this->probeAudioMetadata($candidateAudioPath, $candidateAudioExt);
+                $metadata = array_merge($audioMeta, $metadata);
+
+                if ($shouldGenerateThumb && empty($updates['thumbnail_path'])) {
+                    $embeddedThumb = $this->extractEmbeddedAudioCover($candidateAudioPath, $candidateAudioExt, $product->id);
+                    if ($embeddedThumb !== null) {
+                        $updates['thumbnail_path'] = $embeddedThumb;
+                        $updates['thumbnail_source'] = 'auto_audio_embedded';
+                        $updates['thumbnail_generated_at'] = now();
+                    }
+                }
+            }
+
+            if ($shouldGenerateThumb && empty($updates['thumbnail_path'])) {
+                $generatedCover = $this->generateAudioCoverThumbnail($product);
+                if ($generatedCover !== null) {
+                    $updates['thumbnail_path'] = $generatedCover;
+                    $updates['thumbnail_source'] = 'auto_audio_cover';
+                    $updates['thumbnail_generated_at'] = now();
+                }
             }
         }
 
@@ -290,9 +343,10 @@ class ThumbnailGeneratorService
 
     private function probeAudioMetadata(string $localPath, string $ext): array
     {
-        $metadata = [
-            'audio_format' => strtoupper($ext),
-        ];
+        $metadata = [];
+        if ($ext !== '') {
+            $metadata['audio_format'] = strtoupper($ext);
+        }
 
         if ($this->commandExists('ffprobe')) {
             $cmd = 'ffprobe -v quiet -print_format json -show_format '.escapeshellarg($localPath);
@@ -303,12 +357,214 @@ class ThumbnailGeneratorService
                 if ($duration > 0) {
                     $mins = (int) floor($duration / 60);
                     $secs = (int) round($duration % 60);
+                    if ($secs === 60) {
+                        $mins++;
+                        $secs = 0;
+                    }
                     $metadata['duration'] = sprintf('%d:%02d', $mins, $secs);
                 }
             }
         }
 
+        if (empty($metadata['duration']) && $ext === 'wav') {
+            $wavDuration = $this->probeWavDurationSeconds($localPath);
+            if ($wavDuration > 0) {
+                $mins = (int) floor($wavDuration / 60);
+                $secs = (int) round($wavDuration % 60);
+                if ($secs === 60) {
+                    $mins++;
+                    $secs = 0;
+                }
+                $metadata['duration'] = sprintf('%d:%02d', $mins, $secs);
+            }
+        }
+
         return $metadata;
+    }
+
+    private function probeWavDurationSeconds(string $localPath): float
+    {
+        $fp = @fopen($localPath, 'rb');
+        if ($fp === false) {
+            return 0.0;
+        }
+        $header = fread($fp, 64);
+        fclose($fp);
+
+        if (! is_string($header) || strlen($header) < 44) {
+            return 0.0;
+        }
+        if (substr($header, 0, 4) !== 'RIFF' || substr($header, 8, 4) !== 'WAVE') {
+            return 0.0;
+        }
+
+        $byteRate = unpack('V', substr($header, 28, 4))[1] ?? 0;
+        $size = (int) @filesize($localPath);
+        if ($byteRate <= 0 || $size <= 44) {
+            return 0.0;
+        }
+
+        return max(0.0, ($size - 44) / $byteRate);
+    }
+
+    private function extractEmbeddedAudioCover(string $localPath, string $ext, int $productId): ?string
+    {
+        if ($ext !== 'mp3' || ! is_file($localPath)) {
+            return null;
+        }
+
+        $fp = @fopen($localPath, 'rb');
+        if ($fp === false) {
+            return null;
+        }
+
+        $head = fread($fp, 10);
+        if (! is_string($head) || strlen($head) < 10 || substr($head, 0, 3) !== 'ID3') {
+            fclose($fp);
+
+            return null;
+        }
+
+        $majorVersion = ord($head[3]);
+        if ($majorVersion < 3 || $majorVersion > 4) {
+            fclose($fp);
+
+            return null;
+        }
+
+        $tagSize = ((ord($head[6]) & 0x7F) << 21)
+            | ((ord($head[7]) & 0x7F) << 14)
+            | ((ord($head[8]) & 0x7F) << 7)
+            | (ord($head[9]) & 0x7F);
+
+        $readLimit = min($tagSize, 4 * 1024 * 1024);
+        $tagData = $readLimit > 0 ? fread($fp, $readLimit) : '';
+        fclose($fp);
+
+        if (! is_string($tagData) || $tagData === '') {
+            return null;
+        }
+
+        $offset = 0;
+        $len = strlen($tagData);
+        while ($offset + 10 <= $len) {
+            $frameId = substr($tagData, $offset, 4);
+            if ($frameId === "\0\0\0\0" || ! preg_match('/^[A-Z0-9]{4}$/', $frameId)) {
+                break;
+            }
+
+            if ($majorVersion === 4) {
+                $frameSize = ((ord($tagData[$offset + 4]) & 0x7F) << 21)
+                    | ((ord($tagData[$offset + 5]) & 0x7F) << 14)
+                    | ((ord($tagData[$offset + 6]) & 0x7F) << 7)
+                    | (ord($tagData[$offset + 7]) & 0x7F);
+            } else {
+                $frameSize = (ord($tagData[$offset + 4]) << 24)
+                    | (ord($tagData[$offset + 5]) << 16)
+                    | (ord($tagData[$offset + 6]) << 8)
+                    | ord($tagData[$offset + 7]);
+            }
+
+            $offset += 10;
+            if ($frameSize <= 0 || $offset + $frameSize > $len) {
+                break;
+            }
+
+            if ($frameId === 'APIC') {
+                $payload = substr($tagData, $offset, $frameSize);
+                $encoding = ord($payload[0]);
+                $mimeEnd = strpos($payload, "\0", 1);
+                if ($mimeEnd === false) {
+                    break;
+                }
+                $mime = strtolower(substr($payload, 1, $mimeEnd - 1));
+                $pos = $mimeEnd + 2; // skip null + picture type byte
+
+                if ($encoding === 1 || $encoding === 2) {
+                    while ($pos + 1 < strlen($payload)) {
+                        if ($payload[$pos] === "\0" && $payload[$pos + 1] === "\0") {
+                            $pos += 2;
+                            break;
+                        }
+                        $pos += 2;
+                    }
+                } else {
+                    $descEnd = strpos($payload, "\0", $pos);
+                    $pos = $descEnd !== false ? $descEnd + 1 : $pos;
+                }
+
+                $imgBytes = substr($payload, $pos);
+                if (strlen($imgBytes) > 128) {
+                    $imgExt = str_contains($mime, 'png') ? 'png' : (str_contains($mime, 'webp') ? 'webp' : 'jpg');
+                    $filename = 'previews/thumbnails/auto_audio_'.$productId.'_'.Str::random(8).'.'.$imgExt;
+                    Storage::disk('public')->put($filename, $imgBytes);
+
+                    return $filename;
+                }
+            }
+
+            $offset += $frameSize;
+        }
+
+        return null;
+    }
+
+    private function generateAudioCoverThumbnail(Product $product): ?string
+    {
+        $isSfx = $product->asset_type === 'sound_effect' || $product->product_type === 'sound_effect';
+        $palettes = $isSfx
+            ? [
+                ['#065F46', '#10B981', '#A7F3D0'],
+                ['#0F172A', '#0EA5E9', '#BAE6FD'],
+                ['#1E293B', '#28A745', '#86EFAC'],
+                ['#312E81', '#06B6D4', '#A5F3FC'],
+            ]
+            : [
+                ['#1E1B4B', '#7C3AED', '#F472B6'],
+                ['#064E3B', '#28A745', '#FDE047'],
+                ['#0F172A', '#2563EB', '#38BDF8'],
+                ['#4C1D95', '#EC4899', '#FDBA74'],
+                ['#134E4A', '#14B8A6', '#A7F3D0'],
+            ];
+
+        $seed = abs(crc32(($product->title ?: 'audio').'|'.$product->id));
+        $palette = $palettes[$seed % count($palettes)];
+        $bars = '';
+        for ($i = 0; $i < 22; $i++) {
+            $h = 18 + (($seed >> ($i % 16)) + ($i * 19)) % 86;
+            $x = 68 + $i * 22;
+            $y = 300 - (int) round($h / 2);
+            $bars .= "<rect x=\"{$x}\" y=\"{$y}\" width=\"11\" height=\"{$h}\" rx=\"5.5\" fill=\"#ffffff\" fill-opacity=\"0.88\"/>";
+        }
+
+        $badgeText = $isSfx ? 'SFX' : 'AUDIO';
+        $svg = <<<SVG
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{$palette[0]}"/>
+      <stop offset="55%" stop-color="{$palette[1]}"/>
+      <stop offset="100%" stop-color="{$palette[2]}"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="25%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" rx="48" fill="url(#bg)"/>
+  <rect width="600" height="600" rx="48" fill="url(#glow)"/>
+  <circle cx="485" cy="115" r="110" fill="#ffffff" fill-opacity="0.1"/>
+  <circle cx="115" cy="495" r="140" fill="#000000" fill-opacity="0.12"/>
+  <rect x="44" y="44" width="112" height="42" rx="21" fill="#000000" fill-opacity="0.32"/>
+  <text x="100" y="71" text-anchor="middle" fill="#ffffff" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="800" letter-spacing="2">{$badgeText}</text>
+  {$bars}
+</svg>
+SVG;
+
+        $filename = 'previews/thumbnails/auto_audio_'.$product->id.'_'.Str::random(8).'.svg';
+        Storage::disk('public')->put($filename, $svg);
+
+        return $filename;
     }
 
     private function processPptxFile(string $localPath, int $productId, bool $generateThumb): array

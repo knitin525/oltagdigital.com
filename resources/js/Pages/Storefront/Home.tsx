@@ -575,10 +575,23 @@ export default function Home({
             </section>
 
             {/* Curated Collections */}
-            {collections.map((collection) =>
-                collection.products.length > 0 ? (
-                    <section key={collection.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                        <div className="mb-6">
+            {collections.map((collection) => {
+                if (collection.products.length === 0) return null;
+                const colAudio = collection.products.filter(
+                    (p) =>
+                        p.asset_type === 'music' ||
+                        p.asset_type === 'sound_effect' ||
+                        p.preview_type === 'audio'
+                );
+                const colStandard = collection.products.filter(
+                    (p) =>
+                        p.asset_type !== 'music' &&
+                        p.asset_type !== 'sound_effect' &&
+                        p.preview_type !== 'audio'
+                );
+                return (
+                    <section key={collection.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+                        <div>
                             <h2 className="font-display font-extrabold text-2xl text-zinc-900">
                                 {collection.title}
                             </h2>
@@ -586,14 +599,17 @@ export default function Home({
                                 <p className="text-sm text-zinc-600 mt-1">{collection.subtitle}</p>
                             )}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                            {collection.products.map((p) => (
-                                <ProductCard key={p.id} product={p} />
-                            ))}
-                        </div>
+                        {colAudio.length > 0 && <AudioTrackList tracks={colAudio} showHeaderBar={false} />}
+                        {colStandard.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                                {colStandard.map((p) => (
+                                    <ProductCard key={p.id} product={p} />
+                                ))}
+                            </div>
+                        )}
                     </section>
-                ) : null
-            )}
+                );
+            })}
 
             {/* 7. Light Studio Testimonials Band (High-Contrast Light Design) */}
             <section className="relative overflow-hidden bg-[#F4F6F8] border-y border-zinc-200/80 text-zinc-900 py-20 mt-10">

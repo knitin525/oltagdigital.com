@@ -192,6 +192,201 @@ class DownloadController extends Controller
     }
 
     /**
+     * Stream an inline audio preview with HTTP Byte-Range support for seeking & waveform decoding.
+     */
+    public function streamAudioPreview(
+        Request $request,
+        Product $product,
+        GoogleDriveService $drive
+    ): StreamedResponse|Response {
+        if (! $product->isLiveOnStorefront() && ! ($request->user()?->isAdmin())) {
+            abort(404, 'Audio preview unavailable.');
+        }
+
+        $playableExtensions = ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'webm'];
+
+        foreach ($product->preview_media ?? [] as $item) {
+            if (($item['type'] ?? '') === 'audio' && ! empty($item['path'])) {
+                $relPath = ltrim((string) $item['path'], '/');
+                if (Storage::disk('public')->exists($relPath)) {
+                    $absPath = Storage::disk('public')->path($relPath);
+                    $ext = strtolower(pathinfo($relPath, PATHINFO_EXTENSION));
+
+                    return $this->streamLocalAudioWithRanges(
+                        $request,
+                        $absPath,
+                        $this->audioMimeForExtension($ext),
+                        basename($relPath)
+                    );
+                }
+            }
+        }
+
+        $audioFile = $product->activeFiles()->get()->first(function (ProductFile $f) use ($playableExtensions): bool {
+            $ext = strtolower(pathinfo($f->original_name, PATHINFO_EXTENSION));
+            $mime = strtolower((string) $f->mime_type);
+
+            return in_array($ext, $playableExtensions, true) || str_starts_with($mime, 'audio/');
+        });
+
+        if (! $audioFile) {
+            abort(404, 'No playable audio preview found.');
+        }
+
+        $ext = strtolower(pathinfo($audioFile->original_name, PATHINFO_EXTENSION));
+        $mime = $this->audioMimeForExtension($ext, $audioFile->mime_type);
+
+        if ($audioFile->storage_driver === 'local' && Storage::disk('local')->exists($audioFile->storage_path)) {
+            return $this->streamLocalAudioWithRanges(
+                $request,
+                Storage::disk('local')->path($audioFile->storage_path),
+                $mime,
+                $audioFile->original_name
+            );
+        }
+
+        if ($audioFile->storage_driver === 'google_drive' && $audioFile->external_file_id) {
+            $safeExt = in_array($ext, $playableExtensions, true) ? $ext : 'mp3';
+            $cacheRelPath = "previews/audio/drive_{$product->id}_{$audioFile->id}.{$safeExt}";
+
+            if (! Storage::disk('public')->exists($cacheRelPath)) {
+                if (! $drive->isConnected()) {
+                    abort(503, 'Audio preview storage is temporarily unavailable.');
+                }
+
+                $stream = $drive->openFileStream($audioFile->external_file_id);
+                $absCachePath = Storage::disk('public')->path($cacheRelPath);
+                @mkdir(dirname($absCachePath), 0775, true);
+
+                $tmpPath = $absCachePath.'.tmp';
+                $out = @fopen($tmpPath, 'wb');
+                if ($out === false) {
+                    abort(500, 'Unable to prepare audio preview.');
+                }
+
+                $written = 0;
+                $maxPreviewBytes = 35 * 1024 * 1024; // cap cached preview at 35 MB
+                while (! $stream->eof() && $written < $maxPreviewBytes) {
+                    $chunk = $stream->read(65536);
+                    if ($chunk === '') {
+                        break;
+                    }
+                    fwrite($out, $chunk);
+                    $written += strlen($chunk);
+                }
+                fclose($out);
+                $stream->close();
+
+                if ($written > 0) {
+                    @rename($tmpPath, $absCachePath);
+                } else {
+                    @unlink($tmpPath);
+                    abort(404, 'Audio preview is empty.');
+                }
+            }
+
+            return $this->streamLocalAudioWithRanges(
+                $request,
+                Storage::disk('public')->path($cacheRelPath),
+                $mime,
+                $audioFile->original_name
+            );
+        }
+
+        abort(404, 'Stored audio file is missing.');
+    }
+
+    private function streamLocalAudioWithRanges(
+        Request $request,
+        string $absPath,
+        string $mimeType,
+        string $filename
+    ): StreamedResponse {
+        $size = (int) filesize($absPath);
+        $start = 0;
+        $end = max(0, $size - 1);
+        $status = 200;
+
+        $rangeHeader = $request->header('Range');
+        if (is_string($rangeHeader) && preg_match('/bytes=(\d*)-(\d*)/i', $rangeHeader, $matches)) {
+            $rangeStart = $matches[1] !== '' ? (int) $matches[1] : null;
+            $rangeEnd = $matches[2] !== '' ? (int) $matches[2] : null;
+
+            if ($rangeStart === null && $rangeEnd !== null) {
+                $start = max(0, $size - $rangeEnd);
+                $end = max(0, $size - 1);
+            } elseif ($rangeStart !== null) {
+                $start = $rangeStart;
+                $end = $rangeEnd !== null ? min($rangeEnd, max(0, $size - 1)) : max(0, $size - 1);
+            }
+
+            if ($start <= $end && $start < $size) {
+                $status = 206;
+            } else {
+                $start = 0;
+                $end = max(0, $size - 1);
+            }
+        }
+
+        $length = max(0, $end - $start + 1);
+        $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', $filename) ?: 'audio-preview';
+
+        $headers = [
+            'Content-Type' => $mimeType,
+            'Content-Length' => (string) $length,
+            'Accept-Ranges' => 'bytes',
+            'Content-Disposition' => 'inline; filename="'.$safeName.'"',
+            'Cache-Control' => 'public, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($status === 206 && $size > 0) {
+            $headers['Content-Range'] = "bytes {$start}-{$end}/{$size}";
+        }
+
+        return response()->stream(function () use ($absPath, $start, $length): void {
+            $fp = @fopen($absPath, 'rb');
+            if ($fp === false) {
+                return;
+            }
+            if ($start > 0) {
+                fseek($fp, $start);
+            }
+            $remaining = $length;
+            while ($remaining > 0 && ! feof($fp)) {
+                $chunkSize = min(65536, $remaining);
+                $data = fread($fp, $chunkSize);
+                if ($data === false || $data === '') {
+                    break;
+                }
+                echo $data;
+                $remaining -= strlen($data);
+                if (ob_get_level() > 0 && ! app()->runningUnitTests()) {
+                    @ob_flush();
+                }
+                flush();
+            }
+            fclose($fp);
+        }, $status, $headers);
+    }
+
+    private function audioMimeForExtension(string $ext, ?string $fallbackMime = null): string
+    {
+        return match ($ext) {
+            'mp3' => 'audio/mpeg',
+            'wav' => 'audio/wav',
+            'ogg' => 'audio/ogg',
+            'flac' => 'audio/flac',
+            'aac' => 'audio/aac',
+            'm4a' => 'audio/mp4',
+            'webm' => 'audio/webm',
+            default => ($fallbackMime && str_starts_with($fallbackMime, 'audio/'))
+                ? $fallbackMime
+                : 'audio/mpeg',
+        };
+    }
+
+    /**
      * @param  array{driver: string, stream?: mixed}  $delivery
      */
     private function streamPreparedFile(ProductFile $file, array $delivery): StreamedResponse|Response

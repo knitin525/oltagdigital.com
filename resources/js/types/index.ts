@@ -37,6 +37,8 @@ export interface ProductCardData {
     file_size_formatted: string;
     files_count?: number;
     duration?: string | null;
+    genre_mood?: string | null;
+    bpm?: string | null;
     is_free: boolean;
     access_type: 'free' | 'subscription';
     is_featured?: boolean;

@@ -87,10 +87,24 @@ class StorefrontController extends Controller
             ->values()
             ->all();
 
+        $nonAudioFilter = function ($q): void {
+            $q->where(function ($aq) {
+                $aq->whereNull('asset_type')
+                    ->orWhereNotIn('asset_type', ['music', 'sound_effect']);
+            })->where(function ($pq) {
+                $pq->whereNull('product_type')
+                    ->orWhereNotIn('product_type', ['audio', 'audio_pack', 'sound_effect']);
+            })->where(function ($pvq) {
+                $pvq->whereNull('preview_type')
+                    ->orWhere('preview_type', '!=', 'audio');
+            });
+        };
+
         $featuredProducts = Product::query()
             ->published()
             ->where('is_featured', true)
-            ->with(['category:id,name,slug'])
+            ->tap($nonAudioFilter)
+            ->with(['category:id,name,slug', 'activeFiles'])
             ->latest('published_at')
             ->take(8)
             ->get()
@@ -98,7 +112,8 @@ class StorefrontController extends Controller
 
         $newArrivals = Product::query()
             ->published()
-            ->with(['category:id,name,slug'])
+            ->tap($nonAudioFilter)
+            ->with(['category:id,name,slug', 'activeFiles'])
             ->latest('published_at')
             ->take(8)
             ->get()
@@ -116,7 +131,7 @@ class StorefrontController extends Controller
         $collections = HomepageCollection::query()
             ->where('is_active', true)
             ->orderBy('sort_order')
-            ->with(['products' => fn ($q) => $q->published()->with('category:id,name,slug')->take(4)])
+            ->with(['products' => fn ($q) => $q->published()->with(['category:id,name,slug', 'activeFiles'])->take(4)])
             ->get()
             ->map(fn (HomepageCollection $c) => [
                 'id' => $c->id,
@@ -261,7 +276,7 @@ class StorefrontController extends Controller
 
         $query = Product::query()
             ->published()
-            ->with(['category:id,name,slug']);
+            ->with(['category:id,name,slug', 'activeFiles']);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -488,11 +503,7 @@ class StorefrontController extends Controller
                 'preview_type' => $product->preview_type,
                 'video_preview' => $this->resolveVideoPreview($product),
                 'live_preview_url' => $product->live_preview_url ?: ($product->metadata['live_preview_url'] ?? null),
-                'preview_media' => collect($product->preview_media ?? [])->map(fn ($item) => [
-                    'type' => $item['type'] ?? 'image',
-                    'url' => $this->publicUrl($item['path'] ?? null),
-                    'label' => $item['label'] ?? null,
-                ])->filter(fn ($m) => ! empty($m['url']))->values()->all(),
+                'preview_media' => $this->resolveProductDetailPreviewMedia($product, $isAudioProduct),
                 'status' => $product->status,
                 'version' => $product->version,
                 'download_count' => $product->download_count,
@@ -736,6 +747,11 @@ class StorefrontController extends Controller
         $firstFile = $p->relationLoaded('activeFiles') ? $p->activeFiles->first() : null;
         $filesCount = $p->relationLoaded('activeFiles') ? $p->activeFiles->count() : 1;
 
+        $audioPreviewUrl = $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null;
+        if ($audioPreviewUrl === null && $isAudioTrack && $this->hasPlayableAudioFile($p)) {
+            $audioPreviewUrl = route('audio.preview', ['product' => $p->id], false);
+        }
+
         $downloadUrl = null;
         if ($p->isFreeAccess() && $firstFile) {
             $downloadUrl = URL::temporarySignedRoute(
@@ -758,6 +774,8 @@ class StorefrontController extends Controller
             'file_size_formatted' => FileSizeFormatter::format($sizeBytes),
             'files_count' => $filesCount,
             'duration' => isset($p->metadata['duration']) ? (string) $p->metadata['duration'] : null,
+            'genre_mood' => isset($p->metadata['genre_mood']) ? (string) $p->metadata['genre_mood'] : null,
+            'bpm' => isset($p->metadata['bpm']) && $p->metadata['bpm'] !== '' ? (string) $p->metadata['bpm'] : null,
             'is_free' => $p->isFreeAccess(),
             'access_type' => $p->isFreeAccess() ? 'free' : 'subscription',
             'is_featured' => $p->is_featured,
@@ -765,7 +783,7 @@ class StorefrontController extends Controller
             'preview_type' => $p->preview_type,
             'video_preview' => $this->resolveVideoPreview($p),
             'live_preview_url' => $p->live_preview_url ?: ($p->metadata['live_preview_url'] ?? null),
-            'audio_preview_url' => $audioPreview ? $this->publicUrl($audioPreview['path'] ?? null) : null,
+            'audio_preview_url' => $audioPreviewUrl,
             'tags' => array_slice($p->tags ?? [], 0, 3),
             'download_url' => $downloadUrl,
             'thumbnail_url' => $this->publicUrl($p->thumbnail_path),
@@ -775,6 +793,45 @@ class StorefrontController extends Controller
                 'slug' => $p->category->slug,
             ] : null,
         ];
+    }
+
+    /**
+     * @return array<int, array{type: string, url: ?string, label: ?string}>
+     */
+    private function resolveProductDetailPreviewMedia(Product $product, bool $isAudioProduct): array
+    {
+        $items = collect($product->preview_media ?? [])->map(fn ($item) => [
+            'type' => $item['type'] ?? 'image',
+            'url' => $this->publicUrl($item['path'] ?? null),
+            'label' => $item['label'] ?? null,
+        ])->filter(fn ($m) => ! empty($m['url']))->values()->all();
+
+        $hasAudio = collect($items)->contains(fn ($m) => $m['type'] === 'audio');
+        if (! $hasAudio && $isAudioProduct && $this->hasPlayableAudioFile($product)) {
+            $items[] = [
+                'type' => 'audio',
+                'url' => route('audio.preview', ['product' => $product->id], false),
+                'label' => $product->title,
+            ];
+        }
+
+        return $items;
+    }
+
+    private function hasPlayableAudioFile(Product $product): bool
+    {
+        $files = $product->relationLoaded('activeFiles')
+            ? $product->activeFiles
+            : $product->activeFiles()->get(['id', 'original_name', 'mime_type']);
+
+        $playableExts = ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'webm'];
+
+        return $files->contains(function ($f) use ($playableExts): bool {
+            $ext = strtolower(pathinfo((string) $f->original_name, PATHINFO_EXTENSION));
+            $mime = strtolower((string) ($f->mime_type ?? ''));
+
+            return in_array($ext, $playableExts, true) || str_starts_with($mime, 'audio/');
+        });
     }
 
     private function resolveEffectiveAssetType(Product $p): string

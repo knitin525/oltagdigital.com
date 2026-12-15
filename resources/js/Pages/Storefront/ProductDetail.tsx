@@ -106,6 +106,7 @@ export default function ProductDetail({
     const [audioProgress, setAudioProgress] = useState(0);
     const [audioCurrentTime, setAudioCurrentTime] = useState(0);
     const [audioDuration, setAudioDuration] = useState(0);
+    const [audioCoverError, setAudioCoverError] = useState(false);
     const relatedAudioRef = useRef<HTMLAudioElement | null>(null);
     const [relatedAudioPlaying, setRelatedAudioPlaying] = useState(false);
     const [relatedAudioDownloading, setRelatedAudioDownloading] = useState(false);
@@ -159,15 +160,29 @@ export default function ProductDetail({
             setAudioCurrentTime(0);
         };
 
+        let retriedFallback = false;
+        const onError = () => {
+            const fallbackUrl = `/audio/${product.id}/preview`;
+            if (!retriedFallback && !audio.src.endsWith(fallbackUrl)) {
+                retriedFallback = true;
+                audio.src = fallbackUrl;
+                audio.load();
+                return;
+            }
+            setAudioPlaying(false);
+        };
+
         audio.addEventListener('timeupdate', onTimeUpdate);
         audio.addEventListener('loadedmetadata', onLoadedMetadata);
         audio.addEventListener('ended', onEnded);
+        audio.addEventListener('error', onError);
 
         return () => {
             audio.pause();
             audio.removeEventListener('timeupdate', onTimeUpdate);
             audio.removeEventListener('loadedmetadata', onLoadedMetadata);
             audio.removeEventListener('ended', onEnded);
+            audio.removeEventListener('error', onError);
             audioRef.current = null;
         };
     }, [isAudio, primaryAudioUrl]);
@@ -568,43 +583,74 @@ export default function ProductDetail({
                                     />
                                 )
                             ) : isAudio ? (
-                                <div className="p-6 sm:p-8 bg-[#141619] text-white space-y-6">
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div className="flex items-center gap-3">
-                                            <span className="px-2.5 py-1 rounded-full bg-[#28A745]/20 border border-[#28A745]/40 text-[#4ADE80] text-[11px] font-semibold uppercase tracking-wider">
-                                                {product.asset_type_label}
-                                            </span>
-                                            {product.file_format && (
-                                                <span className="px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300 font-mono text-[11px]">
-                                                    {product.file_format}
-                                                </span>
-                                            )}
+                                <div className="p-6 sm:p-8 bg-white text-zinc-900 space-y-6">
+                                    <div className="flex flex-wrap items-center justify-between gap-4">
+                                        <div className="flex items-center gap-4 min-w-0">
+                                            <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden shrink-0 ring-1 ring-black/10 shadow-sm bg-gradient-to-br from-emerald-800 via-[#28A745] to-lime-400 flex items-center justify-center text-white">
+                                                {product.thumbnail_url && !audioCoverError ? (
+                                                    <img
+                                                        src={product.thumbnail_url}
+                                                        alt={product.title}
+                                                        onError={() => setAudioCoverError(true)}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <Music className="w-8 h-8" />
+                                                )}
+                                            </div>
+
+                                            <div className="min-w-0 space-y-1.5">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#28A745] text-[11px] font-bold uppercase tracking-wider">
+                                                        {product.asset_type_label}
+                                                    </span>
+                                                    {product.file_format && (
+                                                        <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 font-mono text-[11px]">
+                                                            {product.file_format}
+                                                        </span>
+                                                    )}
+                                                    {product.metadata?.bpm && (
+                                                        <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 text-[11px] font-medium">
+                                                            {String(product.metadata.bpm)} BPM
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {product.metadata?.genre_mood && (
+                                                    <div className="text-xs font-medium text-zinc-500">
+                                                        Mood / Genre:{' '}
+                                                        <span className="text-zinc-800 font-semibold">
+                                                            {String(product.metadata.genre_mood)}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
+
                                         <button
                                             type="button"
                                             onClick={() => setAudioMuted((prev) => !prev)}
                                             aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
-                                            className="p-2 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                                            className="p-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-900 transition-colors cursor-pointer"
                                         >
                                             {audioMuted ? (
                                                 <VolumeX className="w-4 h-4" />
                                             ) : (
-                                                <Volume2 className="w-4 h-4" />
+                                                <Volume2 className="w-4 h-4 text-[#28A745]" />
                                             )}
                                         </button>
                                     </div>
 
-                                    {/* Envato-Style Dark Studio Waveform Card */}
-                                    <div className="rounded-2xl bg-[#1D2025] border border-zinc-800 p-4 sm:p-5 flex items-center gap-4">
+                                    {/* Pixabay-Inspired Studio Waveform Player */}
+                                    <div className="rounded-2xl bg-[#F8F9FB] border border-zinc-200 p-4 sm:p-5 flex items-center gap-4">
                                         <button
                                             type="button"
                                             onClick={toggleMainAudio}
                                             disabled={!primaryAudioUrl}
                                             aria-label={audioPlaying ? 'Pause audio' : 'Play audio'}
-                                            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-sm ${
                                                 audioPlaying
-                                                    ? 'bg-[#28A745] text-white shadow-lg shadow-emerald-950/50'
-                                                    : 'bg-white text-zinc-900 hover:bg-[#28A745] hover:text-white'
+                                                    ? 'bg-[#28A745] text-white shadow-emerald-900/20'
+                                                    : 'bg-zinc-900 text-white hover:bg-[#28A745]'
                                             }`}
                                         >
                                             {audioPlaying ? (
@@ -619,8 +665,9 @@ export default function ProductDetail({
                                                 seedId={product.id}
                                                 audioUrl={primaryAudioUrl}
                                                 progress={audioProgress}
-                                                barCount={92}
+                                                barCount={88}
                                                 heightClass="h-20"
+                                                variant="light"
                                                 label={`Waveform for ${product.title}`}
                                                 interactive={Boolean(primaryAudioUrl)}
                                                 onSeek={seekMainAudio}
@@ -628,9 +675,9 @@ export default function ProductDetail({
                                         </div>
                                     </div>
 
-                                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
+                                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
                                         <div className="flex items-center gap-2 font-mono tabular-nums">
-                                            <span className="text-white font-semibold">
+                                            <span className="text-zinc-900 font-semibold">
                                                 {formatAudioClock(audioCurrentTime)}
                                             </span>
                                             <span>/</span>
@@ -642,8 +689,8 @@ export default function ProductDetail({
                                                       : '--:--'}
                                             </span>
                                         </div>
-                                        <div className="flex items-center gap-1.5 text-zinc-400">
-                                            <Music className="w-3.5 h-3.5 text-[#4ADE80]" />
+                                        <div className="flex items-center gap-1.5 text-zinc-500">
+                                            <Music className="w-3.5 h-3.5 text-[#28A745]" />
                                             <span>
                                                 {primaryAudioUrl
                                                     ? 'Click waveform anywhere to seek'
@@ -674,7 +721,7 @@ export default function ProductDetail({
                             )}
                         </div>
 
-                        {galleryImages.length > 1 && (
+                        {!isAudio && galleryImages.length > 1 && (
                             <div className="flex gap-2.5 overflow-x-auto pb-1">
                                 {galleryImages.map((img, idx) => (
                                     <button
@@ -998,6 +1045,7 @@ export default function ProductDetail({
                                                         progress={relatedAudioProgress}
                                                         barCount={44}
                                                         heightClass="h-8"
+                                                        variant="dark"
                                                         label={`Audio waveform for ${relatedAudio.title}`}
                                                         interactive={Boolean(relatedAudio.audio_preview_url)}
                                                         onSeek={seekRelatedAudio}

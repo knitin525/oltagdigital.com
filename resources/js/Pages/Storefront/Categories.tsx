@@ -18,10 +18,19 @@ export default function Categories({ categories }: { categories: Category[] }) {
                 <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {categories.map((cat) => {
                         const CatIcon = getAssetIcon(cat.slug || cat.name);
+                        const slugLower = (cat.slug || cat.name || '').toLowerCase();
+                        const isSfxCat = slugLower.includes('sound-effect') || slugLower.includes('sfx');
+                        const isAudioCat =
+                            isSfxCat || slugLower.includes('audio') || slugLower.includes('music');
+                        const targetHref = isSfxCat
+                            ? '/audio?asset_type=sound_effect'
+                            : isAudioCat
+                              ? '/audio'
+                              : `/explore?category=${cat.slug}`;
                         return (
                             <Link
                                 key={cat.id}
-                                href={`/explore?category=${cat.slug}`}
+                                href={targetHref}
                                 className="group rounded-2xl bg-[#F8F9FB] hover:bg-white border border-zinc-200 hover:border-[#28A745] p-6 flex flex-col justify-between gap-4 transition-all hover:shadow-lg"
                             >
                                 <div>

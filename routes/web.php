@@ -30,6 +30,8 @@ Route::get('/ads.txt', [StorefrontController::class, 'adsTxt'])->name('ads.txt')
 Route::get('/', [StorefrontController::class, 'home'])->name('home');
 Route::get('/explore', [StorefrontController::class, 'explore'])->name('explore');
 Route::get('/audio', [StorefrontController::class, 'audio'])->name('audio');
+Route::get('/audio/{product}/preview', [DownloadController::class, 'streamAudioPreview'])
+    ->name('audio.preview');
 Route::get('/audio/{product}/download/{file}', [DownloadController::class, 'downloadFreeAudio'])
     ->middleware('throttle:commerce')
     ->name('downloads.audio-free');

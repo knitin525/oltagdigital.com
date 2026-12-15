@@ -1,9 +1,21 @@
-import React, { useState } from 'react';
-import { Head, router } from '@inertiajs/react';
-import { Cpu, FileType, Filter, Folder, Layers, Lock, Search, SlidersHorizontal, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import { ArrowRight, Cpu, FileType, Filter, Folder, Layers, Lock, Music, Search, SlidersHorizontal, X } from 'lucide-react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductCard from '@/Components/ProductCard';
+import AudioTrackList from '@/Components/AudioTrackList';
 import type { Category, ProductCardData } from '@/types';
+
+function isAudioProduct(p: ProductCardData): boolean {
+    return (
+        p.asset_type === 'music' ||
+        p.asset_type === 'sound_effect' ||
+        p.preview_type === 'audio' ||
+        p.product_type === 'audio_pack' ||
+        p.product_type === 'audio' ||
+        p.product_type === 'sound_effect'
+    );
+}
 
 interface Props {
     products: {
@@ -50,6 +62,19 @@ export default function Explore({ products, categories, assetTypes, formats, sof
 
     const hasActiveFilters =
         Boolean(filters.q || filters.category || filters.access || filters.asset_type || filters.format || filters.software);
+
+    const { audioProducts, standardProducts } = useMemo(() => {
+        const audio: ProductCardData[] = [];
+        const standard: ProductCardData[] = [];
+        for (const p of products.data) {
+            if (isAudioProduct(p)) {
+                audio.push(p);
+            } else {
+                standard.push(p);
+            }
+        }
+        return { audioProducts: audio, standardProducts: standard };
+    }, [products.data]);
 
     return (
         <StorefrontLayout initialSearch={filters.q}>
@@ -292,12 +317,41 @@ export default function Explore({ products, categories, assetTypes, formats, sof
                                 </button>
                             </div>
                         ) : (
-                            <>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                                    {products.data.map((p) => (
-                                        <ProductCard key={p.id} product={p} />
-                                    ))}
-                                </div>
+                            <div className="space-y-8">
+                                {audioProducts.length > 0 && (
+                                    <div className="space-y-3">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <span className="w-8 h-8 rounded-xl bg-emerald-100 text-[#28A745] flex items-center justify-center">
+                                                    <Music className="w-4 h-4" />
+                                                </span>
+                                                <div>
+                                                    <h2 className="font-display font-bold text-base text-zinc-900">
+                                                        Music &amp; Sound Effects ({audioProducts.length})
+                                                    </h2>
+                                                    <p className="text-xs text-zinc-500">
+                                                        Interactive waveform preview &amp; 1-click download
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <Link
+                                                href="/audio"
+                                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#28A745] hover:underline"
+                                            >
+                                                Open Audio Studio <ArrowRight className="w-3.5 h-3.5" />
+                                            </Link>
+                                        </div>
+                                        <AudioTrackList tracks={audioProducts} showHeaderBar={false} />
+                                    </div>
+                                )}
+
+                                {standardProducts.length > 0 && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                                        {standardProducts.map((p) => (
+                                            <ProductCard key={p.id} product={p} />
+                                        ))}
+                                    </div>
+                                )}
 
                                 {products.links.length > 3 && (
                                     <div className="mt-8 flex flex-wrap justify-center gap-2">
@@ -327,7 +381,7 @@ export default function Explore({ products, categories, assetTypes, formats, sof
                                         })}
                                     </div>
                                 )}
-                            </>
+                            </div>
                         )}
                     </div>
                 </div>

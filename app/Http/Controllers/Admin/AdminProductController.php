@@ -132,13 +132,17 @@ class AdminProductController extends Controller
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
             $isAutoThumb = $request->boolean('thumbnail_is_auto');
-            $thumbnailSource = $isAutoThumb ? 'auto_video_frame' : 'manual';
+            $thumbnailSource = $isAutoThumb
+                ? (in_array($assetType, ['music', 'sound_effect'], true) ? 'auto_audio_cover' : 'auto_video_frame')
+                : 'manual';
             $thumbnailGeneratedAt = $isAutoThumb ? now() : null;
         }
 
         [$uploadedVideoPath, $uploadedVideoExt] = $this->extractUploadedVideoTempInfo($request);
+        [$uploadedAudioPath, $uploadedAudioExt] = $this->extractUploadedAudioTempInfo($request);
 
         $previewMedia = $this->storePreviewUploads($request);
+        $previewMedia = $this->attachAutoAudioPreviewFromUploads($request, $previewMedia, false);
 
         $status = $validated['status'];
         $publishedAt = $status === 'published' ? now() : null;
@@ -202,7 +206,9 @@ class AdminProductController extends Controller
             $product,
             false,
             $uploadedVideoPath,
-            $uploadedVideoExt
+            $uploadedVideoExt,
+            $uploadedAudioPath,
+            $uploadedAudioExt
         );
 
         return redirect("/admin/products/{$product->id}/edit")
@@ -304,15 +310,20 @@ class AdminProductController extends Controller
         if ($request->hasFile('thumbnail')) {
             $thumbnailPath = $request->file('thumbnail')->store('previews/thumbnails', 'public');
             $isAutoThumb = $request->boolean('thumbnail_is_auto');
-            $thumbnailSource = $isAutoThumb ? 'auto_video_frame' : 'manual';
+            $thumbnailSource = $isAutoThumb
+                ? (in_array($assetType, ['music', 'sound_effect'], true) ? 'auto_audio_cover' : 'auto_video_frame')
+                : 'manual';
             $thumbnailGeneratedAt = $isAutoThumb ? now() : null;
         }
 
         [$uploadedVideoPath, $uploadedVideoExt] = $this->extractUploadedVideoTempInfo($request);
+        [$uploadedAudioPath, $uploadedAudioExt] = $this->extractUploadedAudioTempInfo($request);
 
         $existingPreviews = $product->preview_media ?? [];
         $newPreviews = $this->storePreviewUploads($request);
         $mergedPreviews = array_merge($existingPreviews, $newPreviews);
+        $replaceExistingFiles = (bool) $request->boolean('replace_existing_files');
+        $mergedPreviews = $this->attachAutoAudioPreviewFromUploads($request, $mergedPreviews, $replaceExistingFiles);
 
         $status = $validated['status'];
         $publishedAt = $product->published_at;
@@ -353,7 +364,6 @@ class AdminProductController extends Controller
             'version' => $validated['version'] ?? $product->version,
         ]);
 
-        $replaceExistingFiles = (bool) $request->boolean('replace_existing_files');
         $this->storeDownloadableFiles($request, $product, $replaceExistingFiles);
         $product->syncFileSizeCache();
 
@@ -361,7 +371,9 @@ class AdminProductController extends Controller
             $product,
             false,
             $uploadedVideoPath,
-            $uploadedVideoExt
+            $uploadedVideoExt,
+            $uploadedAudioPath,
+            $uploadedAudioExt
         );
 
         return back()->with('success', "Product \"{$product->title}\" updated.");
@@ -551,7 +563,7 @@ class AdminProductController extends Controller
             'version' => ['nullable', 'string', 'max:40'],
             'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
             'thumbnail_is_auto' => ['nullable', 'boolean'],
-            'preview_files.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,mp3,wav,ogg,mp4,webm', 'max:102400'],
+            'preview_files.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,mp3,wav,ogg,flac,aac,m4a,mp4,webm', 'max:102400'],
             'download_files.*' => ['nullable', 'file', 'max:512000'],
             'upload_to_google_drive' => ['boolean'],
             'google_drive_folder_id' => ['nullable', 'string', 'max:120'],
@@ -824,6 +836,88 @@ class AdminProductController extends Controller
         }
 
         return [null, null];
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?string}
+     */
+    private function extractUploadedAudioTempInfo(Request $request): array
+    {
+        if (! $request->hasFile('download_files')) {
+            return [null, null];
+        }
+
+        foreach ($request->file('download_files') as $file) {
+            if (! $file) {
+                continue;
+            }
+            $ext = strtolower((string) $file->getClientOriginalExtension());
+            $mime = strtolower((string) ($file->getMimeType() ?? ''));
+            if (in_array($ext, ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'], true) || str_starts_with($mime, 'audio/')) {
+                return [$file->getRealPath() ?: null, $ext ?: 'mp3'];
+            }
+        }
+
+        return [null, null];
+    }
+
+    /**
+     * Automatically create a playable public audio preview when an audio file is uploaded
+     * in download_files and no explicit audio preview was uploaded in preview_files.
+     *
+     * @param  array<int, array<string, mixed>>  $previewMedia
+     * @return array<int, array<string, mixed>>
+     */
+    private function attachAutoAudioPreviewFromUploads(
+        Request $request,
+        array $previewMedia,
+        bool $replaceExistingAudio
+    ): array {
+        if (! $request->hasFile('download_files')) {
+            return $previewMedia;
+        }
+
+        $hasAudioPreview = collect($previewMedia)->contains(fn ($item) => ($item['type'] ?? '') === 'audio');
+        if ($hasAudioPreview && ! $replaceExistingAudio) {
+            return $previewMedia;
+        }
+
+        foreach ($request->file('download_files') as $file) {
+            if (! $file) {
+                continue;
+            }
+            $ext = strtolower((string) $file->getClientOriginalExtension());
+            $mime = strtolower((string) ($file->getMimeType() ?? ''));
+            if (! in_array($ext, ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'], true) && ! str_starts_with($mime, 'audio/')) {
+                continue;
+            }
+
+            $realPath = $file->getRealPath();
+            if (! $realPath || ! is_file($realPath)) {
+                continue;
+            }
+
+            $safeExt = in_array($ext, ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'], true) ? $ext : 'mp3';
+            $previewPath = 'previews/audio/'.Str::random(24).'.'.$safeExt;
+            $contents = @file_get_contents($realPath);
+            if ($contents !== false && $contents !== '') {
+                Storage::disk('public')->put($previewPath, $contents);
+                if ($replaceExistingAudio) {
+                    $previewMedia = array_values(array_filter(
+                        $previewMedia,
+                        fn ($item) => ($item['type'] ?? '') !== 'audio'
+                    ));
+                }
+                $previewMedia[] = [
+                    'type' => 'audio',
+                    'path' => $previewPath,
+                    'label' => $file->getClientOriginalName(),
+                ];
+                break;
+            }
+        }
+
+        return $previewMedia;
     }
 
     /**

@@ -8,6 +8,7 @@ interface Props {
     heightClass?: string;
     label?: string;
     interactive?: boolean;
+    variant?: 'light' | 'dark';
     onSeek?: (ratio: number) => void;
 }
 
@@ -18,12 +19,12 @@ function buildFallbackPeaks(seedId: number, count: number): number[] {
     for (let i = 0; i < count; i++) {
         const pos = i / Math.max(1, count - 1);
         const burst =
-            Math.exp(-Math.pow((pos - 0.36) * 5.2, 2)) * 0.72 +
-            Math.exp(-Math.pow((pos - 0.68) * 7.5, 2)) * 0.45;
+            Math.exp(-Math.pow((pos - 0.34) * 4.8, 2)) * 0.68 +
+            Math.exp(-Math.pow((pos - 0.68) * 6.8, 2)) * 0.48;
         const w1 = Math.abs(Math.sin((i + 1) * 0.58 + seedId * 0.9));
         const w2 = Math.abs(Math.cos((i + 2) * 0.31 + seedId * 1.7));
-        const val = 0.08 + (w1 * 0.55 + w2 * 0.45) * (0.28 + burst);
-        bars.push(Math.max(8, Math.min(96, Math.round(val * 100))));
+        const val = 0.1 + (w1 * 0.55 + w2 * 0.45) * (0.28 + burst);
+        bars.push(Math.max(10, Math.min(96, Math.round(val * 100))));
     }
     return bars;
 }
@@ -36,6 +37,7 @@ export default function AudioWaveform({
     heightClass = 'h-11',
     label = 'Audio waveform',
     interactive = true,
+    variant = 'light',
     onSeek,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -60,6 +62,7 @@ export default function AudioWaveform({
         }
 
         let cancelled = false;
+        const controller = new AbortController();
 
         const extractPeaks = async () => {
             try {
@@ -69,7 +72,7 @@ export default function AudioWaveform({
                         .webkitAudioContext;
                 if (!AudioCtx) return;
 
-                const response = await fetch(audioUrl);
+                const response = await fetch(audioUrl, { signal: controller.signal });
                 if (!response.ok) return;
                 const arrayBuffer = await response.arrayBuffer();
                 if (cancelled) return;
@@ -94,7 +97,7 @@ export default function AudioWaveform({
 
                     const globalMax = Math.max(0.05, ...raw);
                     const normalized = raw.map((v) =>
-                        Math.max(8, Math.min(98, Math.round((v / globalMax) * 96)))
+                        Math.max(10, Math.min(98, Math.round((v / globalMax) * 96)))
                     );
 
                     peaksCache.set(key, normalized);
@@ -113,6 +116,7 @@ export default function AudioWaveform({
 
         return () => {
             cancelled = true;
+            controller.abort();
         };
     }, [audioUrl, barCount, fallback]);
 
@@ -122,6 +126,8 @@ export default function AudioWaveform({
         const rect = el.getBoundingClientRect();
         return Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     };
+
+    const isDark = variant === 'dark';
 
     return (
         <div
@@ -155,8 +161,11 @@ export default function AudioWaveform({
                 interactive ? 'cursor-pointer' : ''
             }`}
         >
-            {/* Subtle Envato-style horizontal center baseline */}
-            <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-zinc-700/60" />
+            <div
+                className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-px ${
+                    isDark ? 'bg-zinc-700/60' : 'bg-zinc-200/80'
+                }`}
+            />
 
             {peaks.map((height, idx) => {
                 const barPct = (idx + 1) / peaks.length;
@@ -170,8 +179,12 @@ export default function AudioWaveform({
                             isPlayed
                                 ? 'bg-[#28A745]'
                                 : isHovered
-                                  ? 'bg-zinc-400'
-                                  : 'bg-zinc-600/80'
+                                  ? isDark
+                                      ? 'bg-zinc-400'
+                                      : 'bg-zinc-400'
+                                  : isDark
+                                    ? 'bg-zinc-600/80'
+                                    : 'bg-zinc-300/85'
                         }`}
                         style={{ height: `${height}%` }}
                     />

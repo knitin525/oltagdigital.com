@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Copy, Edit, Eye, PackagePlus, Search, Star, Trash2 } from 'lucide-react';
+import { Copy, Edit, Eye, Music, PackagePlus, Search, Star, Trash2, Volume2 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatDate } from '@/lib/format';
 
@@ -9,6 +9,7 @@ interface AdminProductRow {
     title: string;
     slug: string;
     category: string | null;
+    asset_type?: string;
     asset_type_label: string;
     access_type: 'free' | 'subscription';
     file_size_formatted: string;
@@ -152,14 +153,24 @@ export default function AdminProductsIndex({ products, categories, filters }: Pr
                                 <tr key={p.id} className="hover:bg-zinc-50">
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-3">
-                                            <div className="w-12 h-9 rounded-lg bg-zinc-100 overflow-hidden shrink-0">
-                                                {p.thumbnail_url && (
+                                            <div
+                                                className={`${
+                                                    p.asset_type === 'music' || p.asset_type === 'sound_effect'
+                                                        ? 'w-10 h-10 rounded-xl'
+                                                        : 'w-12 h-9 rounded-lg'
+                                                } bg-zinc-100 overflow-hidden shrink-0 flex items-center justify-center`}
+                                            >
+                                                {p.thumbnail_url ? (
                                                     <img
                                                         src={p.thumbnail_url}
                                                         alt={p.title}
                                                         className="w-full h-full object-cover"
                                                     />
-                                                )}
+                                                ) : p.asset_type === 'sound_effect' ? (
+                                                    <Volume2 className="w-4 h-4 text-[#28A745]" />
+                                                ) : p.asset_type === 'music' ? (
+                                                    <Music className="w-4 h-4 text-[#28A745]" />
+                                                ) : null}
                                             </div>
                                             <div>
                                                 <div className="font-medium text-zinc-900 flex items-center gap-1.5">

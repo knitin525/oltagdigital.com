@@ -24,6 +24,11 @@ import {
 } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { formatBytes } from '@/lib/format';
+import {
+    analyzeAudioUploadAndBuildCover,
+    isAudioFile,
+    renderGeneratedAudioCover,
+} from '@/lib/audioCoverGenerator';
 import type { AssetTypeSchema } from '@/types';
 
 interface CategoryOption {
@@ -155,7 +160,10 @@ function ProductFormInner({
     const [fileInputKey, setFileInputKey] = useState(0);
     const [manualThumbChosen, setManualThumbChosen] = useState(false);
     const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | null>(null);
+    const [audioPreviewLocalUrl, setAudioPreviewLocalUrl] = useState<string | null>(null);
+    const [audioCoverBadge, setAudioCoverBadge] = useState<string | null>(null);
     const thumbObjectUrlRef = useRef<string | null>(null);
+    const audioObjectUrlRef = useRef<string | null>(null);
 
     const { data, setData, transform, post, processing, errors } = useForm<{
         title: string;
@@ -251,6 +259,9 @@ function ProductFormInner({
         return () => {
             if (thumbObjectUrlRef.current) {
                 URL.revokeObjectURL(thumbObjectUrlRef.current);
+            }
+            if (audioObjectUrlRef.current) {
+                URL.revokeObjectURL(audioObjectUrlRef.current);
             }
         };
     }, []);
@@ -455,6 +466,81 @@ function ProductFormInner({
         return match ? `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg` : null;
     }, [data.video_preview_url]);
 
+    const tryAutoCaptureAudioAssets = async (files: File[]) => {
+        const audioFile = files.find((f) => isAudioFile(f));
+        if (!audioFile) {
+            return;
+        }
+
+        if (audioObjectUrlRef.current) {
+            URL.revokeObjectURL(audioObjectUrlRef.current);
+            audioObjectUrlRef.current = null;
+        }
+        const localUrl = URL.createObjectURL(audioFile);
+        audioObjectUrlRef.current = localUrl;
+        setAudioPreviewLocalUrl(localUrl);
+
+        const analysis = await analyzeAudioUploadAndBuildCover(
+            audioFile,
+            data.title,
+            data.asset_type
+        );
+
+        setData((prev) => {
+            const nextMeta = { ...prev.metadata };
+            if (analysis.durationFormatted && !nextMeta.duration) {
+                nextMeta.duration = analysis.durationFormatted;
+            }
+            if (analysis.audioFormat && !nextMeta.audio_format) {
+                nextMeta.audio_format = analysis.audioFormat;
+            }
+            const shouldSetCover =
+                analysis.coverFile && !manualThumbChosen && (!isEdit || !product?.thumbnail_url || prev.thumbnail_is_auto);
+
+            return {
+                ...prev,
+                metadata: nextMeta,
+                file_format: prev.file_format || analysis.audioFormat,
+                ...(shouldSetCover
+                    ? {
+                          thumbnail: analysis.coverFile,
+                          thumbnail_is_auto: true,
+                      }
+                    : {}),
+            };
+        });
+
+        if (
+            analysis.coverFile &&
+            !manualThumbChosen &&
+            (!isEdit || !product?.thumbnail_url || data.thumbnail_is_auto)
+        ) {
+            setPreviewFromFile(analysis.coverFile);
+            setAudioCoverBadge(
+                analysis.coverSource === 'embedded'
+                    ? 'Auto-extracted embedded album art'
+                    : 'Auto-generated waveform cover icon'
+            );
+        }
+    };
+
+    const handleRegenerateAudioCover = async () => {
+        const generated = await renderGeneratedAudioCover({
+            title: data.title || 'Audio Track',
+            assetType: data.asset_type,
+            fileFormat: data.file_format || 'AUDIO',
+        });
+        if (!generated) return;
+        setManualThumbChosen(false);
+        setData((prev) => ({
+            ...prev,
+            thumbnail: generated,
+            thumbnail_is_auto: true,
+        }));
+        setPreviewFromFile(generated);
+        setAudioCoverBadge('Auto-generated waveform cover icon');
+    };
+
     const handleDownloadFilesSelected = (files: File[]) => {
         const extensions = Array.from(
             new Set(
@@ -469,6 +555,7 @@ function ProductFormInner({
             file_format: prev.file_format || extensions.join(', '),
         }));
         tryAutoCaptureVideoThumbnail(files);
+        void tryAutoCaptureAudioAssets(files);
     };
 
     const setMetaField = (key: string, value: string | number | boolean) => {
@@ -502,6 +589,12 @@ function ProductFormInner({
                 }));
                 setManualThumbChosen(false);
                 setPreviewFromFile(null);
+                setAudioCoverBadge(null);
+                if (audioObjectUrlRef.current) {
+                    URL.revokeObjectURL(audioObjectUrlRef.current);
+                    audioObjectUrlRef.current = null;
+                }
+                setAudioPreviewLocalUrl(null);
                 setFileInputKey((k) => k + 1);
             },
         });
@@ -1051,14 +1144,15 @@ function ProductFormInner({
 
                     {/* 3. Smart Thumbnail & Preview */}
                     <div className="rounded-2xl bg-white border border-zinc-200 p-5 sm:p-6 space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <div>
                                 <h2 className="font-display font-bold text-base text-zinc-900">
-                                    Thumbnail &amp; Preview <span className="text-xs font-normal text-zinc-400">(Optional)</span>
+                                    {isAudioType ? 'Track Cover Icon & Preview' : 'Thumbnail & Preview'}{' '}
+                                    <span className="text-xs font-normal text-zinc-400">(Optional)</span>
                                 </h2>
                                 <p className="text-xs text-zinc-500">
                                     {isAudioType
-                                        ? 'Audio assets use a clean category icon automatically. Custom artwork is optional.'
+                                        ? 'Auto-updates cover icon from embedded artwork or audio waveform when you upload an audio file.'
                                         : isVideoType
                                           ? 'Optional — automatically captures the video’s first scene when no custom thumbnail is uploaded.'
                                           : currentSchema?.auto_thumbnail
@@ -1066,17 +1160,33 @@ function ProductFormInner({
                                             : 'Optional preview thumbnail for this asset type.'}
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setShowManualThumb(!showManualThumb)}
-                                className="text-xs font-semibold text-[#28A745] hover:underline"
-                            >
-                                {showManualThumb ? 'Hide Upload' : 'Manual Override'}
-                            </button>
+                            <div className="flex items-center gap-3 shrink-0">
+                                {isAudioType && (
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleRegenerateAudioCover()}
+                                        className="text-xs font-semibold text-zinc-600 hover:text-[#28A745] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <RefreshCw className="w-3 h-3" />
+                                        Auto Cover
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setShowManualThumb(!showManualThumb)}
+                                    className="text-xs font-semibold text-[#28A745] hover:underline cursor-pointer"
+                                >
+                                    {showManualThumb ? 'Hide Upload' : 'Manual Override'}
+                                </button>
+                            </div>
                         </div>
 
                         <div className="flex items-center gap-4">
-                            <div className="w-28 h-20 rounded-xl bg-zinc-100 border border-zinc-200 overflow-hidden flex items-center justify-center shrink-0">
+                            <div
+                                className={`${
+                                    isAudioType ? 'w-20 h-20 rounded-2xl' : 'w-28 h-20 rounded-xl'
+                                } bg-zinc-100 border border-zinc-200 overflow-hidden flex items-center justify-center shrink-0`}
+                            >
                                 {thumbPreviewUrl || product?.thumbnail_url || youtubePreviewThumb ? (
                                     <img
                                         src={
@@ -1094,22 +1204,42 @@ function ProductFormInner({
                                     <ImageIcon className="w-7 h-7 text-zinc-400" />
                                 )}
                             </div>
-                            <div className="text-xs text-zinc-600 space-y-1">
+                            <div className="text-xs text-zinc-600 space-y-1 min-w-0 flex-1">
                                 {(data.thumbnail_is_auto || product?.thumbnail_source) && (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-[#28A745] font-medium">
                                         <Sparkles className="w-3 h-3" />
                                         {data.thumbnail_is_auto
-                                            ? 'Auto-captured first video scene'
+                                            ? audioCoverBadge ||
+                                              (isAudioType
+                                                  ? 'Auto-generated audio cover icon'
+                                                  : 'Auto-captured first video scene')
                                             : `Source: ${product!.thumbnail_source!.replace(/_/g, ' ')}`}
                                     </span>
                                 )}
                                 <p>
                                     {thumbPreviewUrl || product?.thumbnail_url || youtubePreviewThumb
-                                        ? 'Thumbnail ready.'
-                                        : isVideoType
-                                          ? 'First scene will be captured automatically from your video.'
-                                          : 'Will auto-generate on save when supported.'}
+                                        ? 'Profile / cover icon ready.'
+                                        : isAudioType
+                                          ? 'Cover icon & duration auto-update as soon as you pick an audio file.'
+                                          : isVideoType
+                                            ? 'First scene will be captured automatically from your video.'
+                                            : 'Will auto-generate on save when supported.'}
                                 </p>
+                                {(audioPreviewLocalUrl ||
+                                    product?.preview_media?.find((m) => m.type === 'audio')?.url) &&
+                                    isAudioType && (
+                                        <audio
+                                            controls
+                                            preload="metadata"
+                                            src={
+                                                audioPreviewLocalUrl ||
+                                                product?.preview_media?.find((m) => m.type === 'audio')
+                                                    ?.url ||
+                                                undefined
+                                            }
+                                            className="w-full h-9 mt-2"
+                                        />
+                                    )}
                             </div>
                         </div>
 
@@ -1355,6 +1485,7 @@ function ProductFormInner({
                                             const files = Array.from(e.target.files ?? []);
                                             setData('preview_files', files);
                                             tryAutoCaptureVideoThumbnail(files);
+                                            void tryAutoCaptureAudioAssets(files);
                                         }}
                                         className="block w-full text-xs text-zinc-600"
                                     />
