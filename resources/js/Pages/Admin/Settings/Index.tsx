@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { CheckCircle2, Copy, HardDrive, KeyRound, Link2Off, Megaphone, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, HardDrive, KeyRound, Link2Off, Megaphone, RefreshCw, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 
 interface AdSenseSettings {
@@ -45,10 +45,17 @@ export default function AdminSettingsIndex({
     googleDrive: {
         configured: boolean;
         connected: boolean;
+        has_refresh_token?: boolean;
+        token_expired?: boolean;
         can_upload?: boolean;
         email: string | null;
         redirect_uri: string;
         folder_id: string | null;
+        folder_configured?: boolean;
+        client_id_configured?: boolean;
+        client_secret_configured?: boolean;
+        connected_at?: string | null;
+        last_error?: string | null;
     };
     twoFactor: {
         enabled: boolean;
@@ -396,57 +403,112 @@ export default function AdminSettingsIndex({
 
                         <span
                             className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                                googleDrive.connected
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-zinc-100 text-zinc-600'
+                                googleDrive.last_error || googleDrive.token_expired
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : googleDrive.connected
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : googleDrive.configured
+                                        ? 'bg-sky-100 text-sky-800'
+                                        : 'bg-zinc-100 text-zinc-600'
                             }`}
                         >
-                            {googleDrive.connected ? 'Connected' : 'Not Connected'}
+                            {googleDrive.last_error || googleDrive.token_expired
+                                ? 'Reconnect Required'
+                                : googleDrive.connected
+                                  ? 'Live & Connected'
+                                  : googleDrive.configured
+                                    ? 'Ready to Connect'
+                                    : 'Not Configured'}
                         </span>
                     </div>
 
+                    {googleDrive.last_error && (
+                        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-900 flex items-start gap-2.5">
+                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                                <div className="font-semibold">Connection Error</div>
+                                <div className="leading-relaxed break-words">{googleDrive.last_error}</div>
+                            </div>
+                        </div>
+                    )}
+
                     {googleDrive.connected ? (
-                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
-                            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
-                                <CheckCircle2 className="w-4 h-4 text-[#28A745]" />
+                        <div
+                            className={`rounded-xl border p-4 space-y-3 ${
+                                googleDrive.last_error || googleDrive.token_expired
+                                    ? 'bg-amber-50/70 border-amber-200'
+                                    : 'bg-emerald-50 border-emerald-200'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                                <CheckCircle2
+                                    className={`w-4 h-4 ${
+                                        googleDrive.last_error || googleDrive.token_expired
+                                            ? 'text-amber-600'
+                                            : 'text-[#28A745]'
+                                    }`}
+                                />
                                 <span>
                                     Connected{googleDrive.email ? ` as ${googleDrive.email}` : ''}
                                 </span>
                             </div>
-                            <p className="text-xs text-emerald-800">
-                                You can upload product files directly into your Google Drive folder
-                                or pick existing Drive files when adding or editing products. Buyers
-                                receive authenticated, expiring streams without seeing your raw Drive link.
+                            <p className="text-xs text-zinc-700 leading-relaxed">
+                                Upload product files directly into your Google Drive folder or pick
+                                existing Drive files when adding or editing products. Buyers receive
+                                authenticated, expiring streams without seeing your raw Drive link.
                             </p>
+                            {!googleDrive.has_refresh_token && (
+                                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                                    No offline refresh token saved. Click <strong>Reconnect Google Drive</strong> below
+                                    to get a persistent Live token.
+                                </div>
+                            )}
                             {googleDrive.folder_id && (
                                 <a
                                     href={`https://drive.google.com/drive/folders/${googleDrive.folder_id}`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-block text-xs font-semibold text-[#28A745] hover:underline"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#28A745] hover:underline"
                                 >
-                                    Open Target Google Drive Folder →
+                                    Open Target Google Drive Folder <ExternalLink className="w-3 h-3" />
                                 </a>
                             )}
                             {googleDrive.can_upload === false && (
                                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-                                    Connected with read-only access. Click <strong>Disconnect Drive</strong> below
-                                    and reconnect once to grant file upload permission to your Drive folder.
+                                    Connected with read-only access. Click <strong>Reconnect Google Drive</strong> below
+                                    to grant full file upload permission to your Drive folder.
                                 </div>
                             )}
-                            <button
-                                type="button"
-                                onClick={() => router.post('/admin/google-drive/disconnect')}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-emerald-300 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
-                            >
-                                <Link2Off className="w-3.5 h-3.5" /> Disconnect Drive
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/admin/google-drive/test', {}, { preserveScroll: true })}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#28A745] hover:bg-[#218838] text-xs font-semibold text-white"
+                                >
+                                    <RefreshCw className="w-3.5 h-3.5" /> Test Live Connection
+                                </button>
+                                {googleDrive.configured && (
+                                    <a
+                                        href="/admin/google-drive/connect"
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-zinc-300 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                                    >
+                                        <HardDrive className="w-3.5 h-3.5" /> Reconnect
+                                    </a>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/admin/google-drive/disconnect')}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                                >
+                                    <Link2Off className="w-3.5 h-3.5" /> Disconnect
+                                </button>
+                            </div>
                         </div>
                     ) : googleDrive.configured ? (
                         <div className="space-y-3">
                             <p className="text-xs text-zinc-600 leading-relaxed">
-                                OAuth credentials are configured. Click below to authorize read-only
-                                access to your Google Drive files.
+                                OAuth credentials are configured. Click below to authorize full Google Drive
+                                upload and file delivery access (Live offline token).
                             </p>
                             <a
                                 href="/admin/google-drive/connect"
@@ -479,6 +541,44 @@ export default function AdminSettingsIndex({
                             </ol>
                         </div>
                     )}
+
+                    {/* Production / Live Mode Guide */}
+                    <div className="rounded-xl bg-[#F8F9FB] border border-zinc-200 p-4 space-y-2 text-xs text-zinc-600">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-zinc-900">
+                                Keep Google Drive in Live Mode (No 7-Day Expiry)
+                            </span>
+                            <a
+                                href="https://console.cloud.google.com/apis/credentials/consent"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#28A745] hover:underline shrink-0"
+                            >
+                                Open Console <ExternalLink className="w-3 h-3" />
+                            </a>
+                        </div>
+                        <p className="leading-relaxed">
+                            Google OAuth apps in <strong>Testing</strong> mode expire refresh tokens after{' '}
+                            <strong>7 days</strong>. In Google Cloud Console &rarr;{' '}
+                            <strong>Google Auth Platform / OAuth consent screen</strong> &rarr;{' '}
+                            <strong>Audience</strong>, click <strong>Publish App</strong> so status becomes{' '}
+                            <strong>In production (Live)</strong>, then click <strong>Reconnect</strong> above once.
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
+                            <div className={googleDrive.client_id_configured ? 'text-emerald-700 font-medium' : 'text-zinc-500'}>
+                                {googleDrive.client_id_configured ? '✓' : '○'} Client ID
+                            </div>
+                            <div className={googleDrive.client_secret_configured ? 'text-emerald-700 font-medium' : 'text-zinc-500'}>
+                                {googleDrive.client_secret_configured ? '✓' : '○'} Client Secret
+                            </div>
+                            <div className={googleDrive.folder_configured ? 'text-emerald-700 font-medium' : 'text-zinc-500'}>
+                                {googleDrive.folder_configured ? '✓' : '○'} Target Folder ID
+                            </div>
+                            <div className={googleDrive.has_refresh_token ? 'text-emerald-700 font-medium' : 'text-zinc-500'}>
+                                {googleDrive.has_refresh_token ? '✓' : '○'} Offline Refresh Token
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 {/* Admin 2-Step Verification (Authenticator App) */}

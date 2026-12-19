@@ -57,7 +57,7 @@ class GoogleDriveIntegrationTest extends TestCase
                 'mimeType' => 'application/zip',
                 'size' => '24',
             ], 200),
-            "https://www.googleapis.com/drive/v3/files/{$driveFileId}?alt=media" => Http::response(
+            "https://www.googleapis.com/drive/v3/files/{$driveFileId}?alt=media*" => Http::response(
                 'DRIVE_ZIP_BINARY_PAYLOAD',
                 200,
                 ['Content-Type' => 'application/zip']
@@ -144,7 +144,7 @@ class GoogleDriveIntegrationTest extends TestCase
                 return Http::response(['files' => []], 200);
             }
 
-            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+            if (str_starts_with($url, 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name') && $request->method() === 'POST') {
                 return Http::response(['id' => 'folder_MusicCreated', 'name' => 'Music'], 200);
             }
 
@@ -200,7 +200,7 @@ class GoogleDriveIntegrationTest extends TestCase
         ])->assertRedirect();
 
         Http::assertSent(function ($request) {
-            return $request->url() === 'https://www.googleapis.com/drive/v3/files?fields=id,name'
+            return str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name')
                 && ($request['name'] ?? null) === 'Music'
                 && ($request['parents'] ?? null) === ['folder_OltagAssets123'];
         });
@@ -253,7 +253,7 @@ class GoogleDriveIntegrationTest extends TestCase
                 ], 200);
             }
 
-            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+            if (str_starts_with($url, 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name') && $request->method() === 'POST') {
                 return Http::response(['id' => 'folder_3DModels777', 'name' => '3D Models'], 200);
             }
 
@@ -413,6 +413,10 @@ class GoogleDriveIntegrationTest extends TestCase
                 ], 200);
             }
 
+            if ($request->method() === 'GET' && str_contains($q, "name = 'Teal Collection'")) {
+                return Http::response(['files' => []], 200);
+            }
+
             if ($request->method() === 'GET' && str_contains($q, "'folder_SubLevel2' in parents") && str_contains($q, "mimeType = 'application/vnd.google-apps.folder'")) {
                 return Http::response([
                     'files' => [['id' => 'folder_SubLevel3', 'name' => '4K Packs']],
@@ -430,11 +434,7 @@ class GoogleDriveIntegrationTest extends TestCase
                 ], 200);
             }
 
-            if ($request->method() === 'GET' && str_contains($q, "name = 'Teal Collection'")) {
-                return Http::response(['files' => []], 200);
-            }
-
-            if ($url === 'https://www.googleapis.com/drive/v3/files?fields=id,name' && $request->method() === 'POST') {
+            if (str_starts_with($url, 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name') && $request->method() === 'POST') {
                 return Http::response(['id' => 'folder_TealCreated555', 'name' => 'Teal Collection'], 200);
             }
 
@@ -461,9 +461,108 @@ class GoogleDriveIntegrationTest extends TestCase
             ->assertJsonPath('folder.parent_id', 'folder_SubLevel2');
 
         Http::assertSent(function ($request) {
-            return $request->url() === 'https://www.googleapis.com/drive/v3/files?fields=id,name'
+            return str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name')
                 && ($request['name'] ?? null) === 'Teal Collection'
                 && ($request['parents'] ?? null) === ['folder_SubLevel2'];
+        });
+    }
+
+    public function test_invalid_grant_refresh_records_live_mode_guidance_and_clears_access_token(): void
+    {
+        config([
+            'services.google_drive.client_id' => 'test-client-id',
+            'services.google_drive.client_secret' => 'test-client-secret',
+        ]);
+        SiteSetting::setValue('google_drive_access_token', 'stale_access_token');
+        SiteSetting::setValue('google_drive_refresh_token', 'expired_testing_refresh_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() - 10));
+
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'error' => 'invalid_grant',
+                'error_description' => 'Token has been expired or revoked.',
+            ], 400),
+        ]);
+
+        $drive = app(GoogleDriveService::class);
+        $health = $drive->checkConnectionHealth();
+
+        $this->assertFalse($health['ok']);
+        $this->assertStringContainsString('In production (Live)', $health['message']);
+        $this->assertNull(SiteSetting::getValue('google_drive_access_token'));
+        $this->assertNotNull(SiteSetting::getValue('google_drive_last_error'));
+    }
+
+    public function test_refresh_token_rotation_and_live_health_check_succeed(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        config([
+            'services.google_drive.client_id' => 'test-client-id',
+            'services.google_drive.client_secret' => 'test-client-secret',
+        ]);
+        SiteSetting::setValue('google_drive_access_token', 'expired_token');
+        SiteSetting::setValue('google_drive_refresh_token', 'old_refresh_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() - 60));
+        SiteSetting::setValue('google_drive_scopes', 'https://www.googleapis.com/auth/drive');
+        SiteSetting::setValue('google_drive_last_error', 'Previous error');
+
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'fresh_live_access_token',
+                'refresh_token' => 'rotated_refresh_token',
+                'expires_in' => 3600,
+            ], 200),
+            'https://www.googleapis.com/drive/v3/about*' => Http::response([
+                'user' => ['emailAddress' => 'owner@oltagdigital.com'],
+                'storageQuota' => ['usage' => '1024', 'limit' => '16106127360'],
+            ], 200),
+        ]);
+
+        $this->actingAs($admin)
+            ->post('/admin/google-drive/test')
+            ->assertRedirect('/admin/settings')
+            ->assertSessionHas('success');
+
+        $this->assertSame('fresh_live_access_token', SiteSetting::getValue('google_drive_access_token'));
+        $this->assertSame('rotated_refresh_token', SiteSetting::getValue('google_drive_refresh_token'));
+        $this->assertSame('owner@oltagdigital.com', SiteSetting::getValue('google_drive_email'));
+        $this->assertNull(SiteSetting::getValue('google_drive_last_error'));
+    }
+
+    public function test_oauth_callback_surfaces_access_denied_testing_mode_message(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->withSession(['google_drive_oauth_state' => 'state123'])
+            ->get('/admin/google-drive/callback?state=state123&error=access_denied&error_description=App+not+verified')
+            ->assertRedirect('/admin/settings')
+            ->assertSessionHas('error', function (string $msg): bool {
+                return str_contains($msg, 'In production (Live)') && str_contains($msg, 'App not verified');
+            });
+    }
+
+    public function test_upload_to_root_preserves_root_parent(): void
+    {
+        SiteSetting::setValue('google_drive_access_token', 'fake_drive_token');
+        SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + 3600));
+
+        Http::fake([
+            'https://www.googleapis.com/upload/drive/v3/files*' => Http::response([
+                'id' => '1RootFile123456',
+                'name' => 'root-asset.zip',
+                'mimeType' => 'application/zip',
+                'size' => '12',
+            ], 200),
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('root-asset.zip', 'ROOT_PAYLOAD');
+        $uploaded = app(GoogleDriveService::class)->uploadFile($file, 'root');
+
+        $this->assertSame('1RootFile123456', $uploaded['id']);
+        Http::assertSent(function ($request) {
+            return str_starts_with($request->url(), 'https://www.googleapis.com/upload/drive/v3/files')
+                && str_contains($request->body(), '"parents":["root"]');
         });
     }
 }

@@ -44,10 +44,10 @@ return [
     ],
 
     'google_drive' => [
-        'client_id' => env('GOOGLE_DRIVE_CLIENT_ID', ''),
-        'client_secret' => env('GOOGLE_DRIVE_CLIENT_SECRET', ''),
-        'redirect_uri' => env('GOOGLE_DRIVE_REDIRECT_URI', env('APP_URL', 'http://127.0.0.1:8080').'/admin/google-drive/callback'),
-        'folder_id' => env('GOOGLE_DRIVE_FOLDER_ID', ''),
+        'client_id' => trim((string) env('GOOGLE_DRIVE_CLIENT_ID', '')),
+        'client_secret' => trim((string) env('GOOGLE_DRIVE_CLIENT_SECRET', '')),
+        'redirect_uri' => rtrim((string) (env('GOOGLE_DRIVE_REDIRECT_URI') ?: rtrim((string) env('APP_URL', 'http://127.0.0.1:8080'), '/').'/admin/google-drive/callback'), '/'),
+        'folder_id' => trim((string) env('GOOGLE_DRIVE_FOLDER_ID', '')),
     ],
 
     'turnstile' => [

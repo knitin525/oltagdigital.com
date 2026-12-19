@@ -172,6 +172,7 @@ Route::middleware(['auth', 'admin', 'throttle:admin'])->prefix('admin')->name('a
     Route::get('/google-drive/connect', [GoogleDriveController::class, 'connect'])->name('google-drive.connect');
     Route::get('/google-drive/callback', [GoogleDriveController::class, 'callback'])->name('google-drive.callback');
     Route::post('/google-drive/disconnect', [GoogleDriveController::class, 'disconnect'])->name('google-drive.disconnect');
+    Route::post('/google-drive/test', [GoogleDriveController::class, 'testConnection'])->name('google-drive.test');
     Route::get('/google-drive/browse', [GoogleDriveController::class, 'browse'])->name('google-drive.browse');
     Route::get('/google-drive/files', [GoogleDriveController::class, 'listFiles'])->name('google-drive.files');
     Route::get('/google-drive/folders', [GoogleDriveController::class, 'listFolders'])->name('google-drive.folders');

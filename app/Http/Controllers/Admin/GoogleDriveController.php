@@ -35,7 +35,16 @@ class GoogleDriveController extends Controller
         }
 
         if ($request->filled('error')) {
-            return redirect('/admin/settings')->with('error', 'Google Drive authorization was cancelled.');
+            $errCode = (string) $request->query('error', '');
+            $errDesc = (string) $request->query('error_description', '');
+            $message = match ($errCode) {
+                'access_denied' => 'Google Drive access was denied. If your Google Cloud OAuth Consent Screen is in "Testing" mode, either publish it to "In production (Live)" or add your Gmail as a Test User, then try again.'
+                    .($errDesc !== '' ? " ({$errDesc})" : ''),
+                default => 'Google Drive authorization failed: '.($errDesc !== '' ? $errDesc : $errCode),
+            };
+            \App\Models\SiteSetting::setValue('google_drive_last_error', $message);
+
+            return redirect('/admin/settings')->with('error', $message);
         }
 
         $code = (string) $request->query('code', '');
@@ -60,6 +69,24 @@ class GoogleDriveController extends Controller
         app(SecurityAuditService::class)->record('google_drive_disconnected', 'warning', $request);
 
         return redirect('/admin/settings')->with('info', 'Google Drive disconnected.');
+    }
+
+    public function testConnection(Request $request, GoogleDriveService $drive): RedirectResponse
+    {
+        $health = $drive->checkConnectionHealth();
+
+        if (! $health['ok']) {
+            return redirect('/admin/settings')->with('error', $health['message']);
+        }
+
+        if (! $drive->hasUploadScope()) {
+            return redirect('/admin/settings')->with(
+                'warning',
+                $health['message'].' Note: Connected with read-only access — reconnect to grant file upload access.'
+            );
+        }
+
+        return redirect('/admin/settings')->with('success', $health['message']);
     }
 
     public function listFiles(Request $request, GoogleDriveService $drive): JsonResponse

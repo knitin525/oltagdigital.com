@@ -24,9 +24,140 @@ class GoogleDriveService
             || ! empty(SiteSetting::getValue('google_drive_access_token'));
     }
 
+    public function hasRefreshToken(): bool
+    {
+        return ! empty(SiteSetting::getValue('google_drive_refresh_token'));
+    }
+
+    public function getLastError(): ?string
+    {
+        $error = trim((string) SiteSetting::getValue('google_drive_last_error', ''));
+
+        return $error !== '' ? $error : null;
+    }
+
+    public function getConnectedAt(): ?string
+    {
+        $val = trim((string) SiteSetting::getValue('google_drive_connected_at', ''));
+
+        return $val !== '' ? $val : null;
+    }
+
+    public function getRedirectUri(): string
+    {
+        $uri = trim((string) config('services.google_drive.redirect_uri', ''));
+        if ($uri !== '') {
+            return rtrim($uri, '/');
+        }
+
+        return rtrim((string) config('app.url', 'http://127.0.0.1:8080'), '/').'/admin/google-drive/callback';
+    }
+
     public function getConnectedEmail(): ?string
     {
         return SiteSetting::getValue('google_drive_email');
+    }
+
+    /**
+     * Non-secret diagnostic summary safe for Admin Settings UI.
+     *
+     * @return array<string, mixed>
+     */
+    public function getStatusSummary(): array
+    {
+        $configured = $this->isOAuthConfigured();
+        $connected = $this->isConnected();
+        $hasRefresh = $this->hasRefreshToken();
+        $expiresAt = (int) (SiteSetting::getValue('google_drive_token_expires_at') ?? 0);
+        $accessTokenExpired = $expiresAt > 0 && $expiresAt <= time();
+        $lastError = $this->getLastError();
+        $folderRaw = trim((string) config('services.google_drive.folder_id', ''));
+        $resolvedFolderId = $this->resolveConfiguredFolderId();
+
+        return [
+            'configured' => $configured,
+            'connected' => $connected,
+            'has_refresh_token' => $hasRefresh,
+            'token_expired' => $connected && $accessTokenExpired && ! $hasRefresh,
+            'can_upload' => $connected && $this->hasUploadScope(),
+            'email' => $this->getConnectedEmail(),
+            'redirect_uri' => $this->getRedirectUri(),
+            'folder_id' => $resolvedFolderId !== '' ? $resolvedFolderId : ($folderRaw !== '' ? $folderRaw : null),
+            'folder_configured' => $resolvedFolderId !== '',
+            'client_id_configured' => ! empty(config('services.google_drive.client_id')),
+            'client_secret_configured' => ! empty(config('services.google_drive.client_secret')),
+            'connected_at' => $this->getConnectedAt(),
+            'last_error' => $lastError,
+        ];
+    }
+
+    /**
+     * Verify live Google Drive API connectivity using the Drive v3 About endpoint.
+     *
+     * @return array{ok: bool, email: string|null, message: string, quota_used_bytes?: int|null, quota_limit_bytes?: int|null}
+     */
+    public function checkConnectionHealth(): array
+    {
+        if (! $this->isOAuthConfigured()) {
+            return [
+                'ok' => false,
+                'email' => null,
+                'message' => 'GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET are missing in .env.',
+            ];
+        }
+
+        if (! $this->isConnected()) {
+            return [
+                'ok' => false,
+                'email' => null,
+                'message' => 'Google Drive is not connected yet. Click "Connect Google Drive" to authorize.',
+            ];
+        }
+
+        try {
+            $token = $this->getValidAccessToken();
+            $response = Http::withToken($token)
+                ->timeout(10)
+                ->get('https://www.googleapis.com/drive/v3/about', [
+                    'fields' => 'user(emailAddress,displayName),storageQuota(limit,usage)',
+                ]);
+
+            if (! $response->successful()) {
+                $errMsg = 'Google Drive health check failed (HTTP '.$response->status().'): '.$response->body();
+                SiteSetting::setValue('google_drive_last_error', $errMsg);
+
+                return [
+                    'ok' => false,
+                    'email' => $this->getConnectedEmail(),
+                    'message' => $errMsg,
+                ];
+            }
+
+            $email = (string) ($response->json('user.emailAddress') ?? $this->getConnectedEmail() ?? '');
+            if ($email !== '') {
+                SiteSetting::setValue('google_drive_email', $email);
+            }
+
+            SiteSetting::setValue('google_drive_last_error', null);
+            $usage = $response->json('storageQuota.usage');
+            $limit = $response->json('storageQuota.limit');
+
+            return [
+                'ok' => true,
+                'email' => $email !== '' ? $email : null,
+                'quota_used_bytes' => $usage !== null ? (int) $usage : null,
+                'quota_limit_bytes' => $limit !== null ? (int) $limit : null,
+                'message' => 'Google Drive Live connection verified'.($email !== '' ? " ({$email})." : '.'),
+            ];
+        } catch (\Throwable $e) {
+            SiteSetting::setValue('google_drive_last_error', $e->getMessage());
+
+            return [
+                'ok' => false,
+                'email' => $this->getConnectedEmail(),
+                'message' => $e->getMessage(),
+            ];
+        }
     }
 
     public function hasUploadScope(): bool
@@ -42,7 +173,7 @@ class GoogleDriveService
     {
         $query = http_build_query([
             'client_id' => config('services.google_drive.client_id'),
-            'redirect_uri' => config('services.google_drive.redirect_uri'),
+            'redirect_uri' => $this->getRedirectUri(),
             'response_type' => 'code',
             'scope' => 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email',
             'access_type' => 'offline',
@@ -55,28 +186,39 @@ class GoogleDriveService
 
     public function exchangeCodeForTokens(string $code): void
     {
-        $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
+        $response = Http::asForm()->timeout(15)->post('https://oauth2.googleapis.com/token', [
             'code' => $code,
             'client_id' => config('services.google_drive.client_id'),
             'client_secret' => config('services.google_drive.client_secret'),
-            'redirect_uri' => config('services.google_drive.redirect_uri'),
+            'redirect_uri' => $this->getRedirectUri(),
             'grant_type' => 'authorization_code',
         ]);
 
         if (! $response->successful()) {
-            throw new RuntimeException('Google OAuth token exchange failed: '.$response->body());
+            $errCode = (string) ($response->json('error') ?? '');
+            $errDesc = (string) ($response->json('error_description') ?? $response->body());
+            $hint = match ($errCode) {
+                'redirect_uri_mismatch' => " Make sure Authorized Redirect URI in Google Cloud Console matches exactly: {$this->getRedirectUri()}",
+                'invalid_client' => ' Verify GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET in .env.',
+                'invalid_grant' => ' Authorization code expired or was already used — please click Connect Google Drive again.',
+                default => '',
+            };
+            $message = 'Google OAuth token exchange failed: '.$errDesc.$hint;
+            SiteSetting::setValue('google_drive_last_error', $message);
+            throw new RuntimeException($message);
         }
 
         $data = $response->json();
         $grantedScopes = array_filter(explode(' ', (string) ($data['scope'] ?? '')));
         if ($grantedScopes !== []
             && ! in_array('https://www.googleapis.com/auth/drive.readonly', $grantedScopes, true)
+            && ! in_array('https://www.googleapis.com/auth/drive.file', $grantedScopes, true)
             && ! in_array('https://www.googleapis.com/auth/drive', $grantedScopes, true)
         ) {
             $this->disconnect();
-            throw new RuntimeException(
-                'Google Drive permission was not granted. Please reconnect and check the "See and download all your Google Drive files" checkbox on Google\'s consent screen.'
-            );
+            $message = 'Google Drive permission was not granted. Please reconnect and check the Google Drive access checkbox on Google\'s consent screen.';
+            SiteSetting::setValue('google_drive_last_error', $message);
+            throw new RuntimeException($message);
         }
 
         $accessToken = $data['access_token'] ?? null;
@@ -84,6 +226,8 @@ class GoogleDriveService
         $expiresIn = (int) ($data['expires_in'] ?? 3600);
 
         SiteSetting::setValue('google_drive_scopes', implode(' ', $grantedScopes));
+        SiteSetting::setValue('google_drive_last_error', null);
+        SiteSetting::setValue('google_drive_connected_at', now()->toIso8601String());
 
         if ($accessToken) {
             SiteSetting::setValue('google_drive_access_token', $accessToken);
@@ -94,7 +238,7 @@ class GoogleDriveService
         }
 
         if ($accessToken) {
-            $userInfo = Http::withToken($accessToken)->get('https://www.googleapis.com/oauth2/v2/userinfo');
+            $userInfo = Http::withToken($accessToken)->timeout(10)->get('https://www.googleapis.com/oauth2/v2/userinfo');
             if ($userInfo->successful() && ! empty($userInfo->json('email'))) {
                 SiteSetting::setValue('google_drive_email', $userInfo->json('email'));
             }
@@ -108,6 +252,8 @@ class GoogleDriveService
         SiteSetting::setValue('google_drive_token_expires_at', null);
         SiteSetting::setValue('google_drive_email', null);
         SiteSetting::setValue('google_drive_scopes', null);
+        SiteSetting::setValue('google_drive_connected_at', null);
+        SiteSetting::setValue('google_drive_last_error', null);
     }
 
     public function getValidAccessToken(): string
@@ -121,10 +267,19 @@ class GoogleDriveService
 
         $refreshToken = SiteSetting::getValue('google_drive_refresh_token');
         if (! $refreshToken) {
-            throw new RuntimeException('Google Drive is not connected.');
+            $message = 'Google Drive token expired and no refresh token is stored. Switch Google Cloud OAuth Consent Screen to "In production (Live)" and reconnect Google Drive.';
+            SiteSetting::setValue('google_drive_access_token', null);
+            SiteSetting::setValue('google_drive_last_error', $message);
+            throw new RuntimeException($message);
         }
 
-        $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
+        if (! $this->isOAuthConfigured()) {
+            $message = 'GOOGLE_DRIVE_CLIENT_ID or GOOGLE_DRIVE_CLIENT_SECRET is missing in .env; cannot refresh Google Drive token.';
+            SiteSetting::setValue('google_drive_last_error', $message);
+            throw new RuntimeException($message);
+        }
+
+        $response = Http::asForm()->timeout(15)->post('https://oauth2.googleapis.com/token', [
             'client_id' => config('services.google_drive.client_id'),
             'client_secret' => config('services.google_drive.client_secret'),
             'refresh_token' => $refreshToken,
@@ -132,7 +287,15 @@ class GoogleDriveService
         ]);
 
         if (! $response->successful()) {
-            throw new RuntimeException('Failed to refresh Google Drive token: '.$response->body());
+            $errCode = (string) ($response->json('error') ?? '');
+            SiteSetting::setValue('google_drive_access_token', null);
+            if ($errCode === 'invalid_grant') {
+                $message = 'Google Drive refresh token expired or was revoked (common when Google Cloud OAuth Consent Screen is in "Testing" mode, which expires tokens after 7 days). Publish the app to "In production (Live)" in Google Cloud Console, then click Reconnect Google Drive.';
+            } else {
+                $message = 'Failed to refresh Google Drive token: '.($response->json('error_description') ?? $response->body());
+            }
+            SiteSetting::setValue('google_drive_last_error', $message);
+            throw new RuntimeException($message);
         }
 
         $data = $response->json();
@@ -141,6 +304,10 @@ class GoogleDriveService
 
         SiteSetting::setValue('google_drive_access_token', $newToken);
         SiteSetting::setValue('google_drive_token_expires_at', (string) (time() + $expiresIn - 60));
+        if (! empty($data['refresh_token'])) {
+            SiteSetting::setValue('google_drive_refresh_token', (string) $data['refresh_token']);
+        }
+        SiteSetting::setValue('google_drive_last_error', null);
 
         return $newToken;
     }
@@ -210,18 +377,22 @@ class GoogleDriveService
         $trimmedQuery = trim((string) ($query ?? ''));
 
         if ($trimmedQuery !== '') {
-            $escaped = str_replace("'", "\\'", $trimmedQuery);
+            $escaped = $this->escapeDriveQuery($trimmedQuery);
             $folderRes = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
                 'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and name contains '{$escaped}'",
                 'pageSize' => 40,
                 'fields' => 'files(id,name,mimeType,modifiedTime,webViewLink,parents)',
                 'orderBy' => 'name',
+                'supportsAllDrives' => 'true',
+                'includeItemsFromAllDrives' => 'true',
             ]);
             $fileRes = Http::withToken($token)->get('https://www.googleapis.com/drive/v3/files', [
                 'q' => "trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains '{$escaped}'",
                 'pageSize' => 60,
                 'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
                 'orderBy' => 'modifiedTime desc',
+                'supportsAllDrives' => 'true',
+                'includeItemsFromAllDrives' => 'true',
             ]);
 
             if (! $folderRes->successful() || ! $fileRes->successful()) {
@@ -260,6 +431,8 @@ class GoogleDriveService
             'pageSize' => 100,
             'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
             'orderBy' => 'name',
+            'supportsAllDrives' => 'true',
+            'includeItemsFromAllDrives' => 'true',
         ]);
 
         if (! $filesRes->successful()) {
@@ -310,7 +483,7 @@ class GoogleDriveService
         }
 
         if ($query !== null && trim($query) !== '') {
-            $escaped = str_replace("'", "\\'", trim($query));
+            $escaped = $this->escapeDriveQuery(trim($query));
             $qParts[] = "name contains '{$escaped}'";
         }
 
@@ -319,6 +492,8 @@ class GoogleDriveService
             'pageSize' => 50,
             'fields' => 'files(id,name,mimeType,size,modifiedTime,webViewLink,parents)',
             'orderBy' => 'modifiedTime desc',
+            'supportsAllDrives' => 'true',
+            'includeItemsFromAllDrives' => 'true',
         ]);
 
         if (! $response->successful()) {
@@ -348,6 +523,7 @@ class GoogleDriveService
         $token = $this->getValidAccessToken();
         $response = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
             'fields' => 'id,name,mimeType,size,webViewLink',
+            'supportsAllDrives' => 'true',
         ]);
 
         if (! $response->successful()) {
@@ -367,6 +543,7 @@ class GoogleDriveService
             ->timeout(0)
             ->get("https://www.googleapis.com/drive/v3/files/{$fileId}", [
                 'alt' => 'media',
+                'supportsAllDrives' => 'true',
             ]);
 
         if (! $response->successful()) {
@@ -509,7 +686,9 @@ class GoogleDriveService
     public function uploadFile(UploadedFile $file, ?string $folderId = null): array
     {
         $token = $this->getValidAccessToken();
-        $targetFolderId = $this->resolveConfiguredFolderId($folderId);
+        $targetFolderId = $folderId === 'root'
+            ? 'root'
+            : $this->resolveConfiguredFolderId($folderId);
         if ($targetFolderId === '' && $folderId === null) {
             $targetFolderId = $this->findOrCreateRootAssetsFolderId($token);
         }
@@ -541,7 +720,7 @@ class GoogleDriveService
         $response = Http::withToken($token)
             ->withBody($body, "multipart/related; boundary={$boundary}")
             ->timeout(120)
-            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,webViewLink');
+            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink');
 
         if (! $response->successful()) {
             if ($response->status() === 403 || str_contains($response->body(), 'insufficientPermissions')) {
@@ -613,6 +792,8 @@ class GoogleDriveService
             'pageSize' => 100,
             'fields' => 'files(id,name,mimeType,modifiedTime,webViewLink)',
             'orderBy' => 'name',
+            'supportsAllDrives' => 'true',
+            'includeItemsFromAllDrives' => 'true',
         ]);
     }
 
@@ -640,6 +821,7 @@ class GoogleDriveService
 
             $metaRes = Http::withToken($token)->get("https://www.googleapis.com/drive/v3/files/{$cursor}", [
                 'fields' => 'id,name,parents',
+                'supportsAllDrives' => 'true',
             ]);
             if (! $metaRes->successful()) {
                 break;
@@ -675,6 +857,8 @@ class GoogleDriveService
             'q' => "trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = 'oltag assets'",
             'pageSize' => 1,
             'fields' => 'files(id,name)',
+            'supportsAllDrives' => 'true',
+            'includeItemsFromAllDrives' => 'true',
         ]);
 
         if (! $response->successful()) {
@@ -694,7 +878,7 @@ class GoogleDriveService
 
     private function findOrCreateFolderUnderParent(string $token, string $folderName, string $parentId): string
     {
-        $escapedName = str_replace("'", "\\'", $folderName);
+        $escapedName = $this->escapeDriveQuery($folderName);
         $qParts = [
             'trashed = false',
             "mimeType = 'application/vnd.google-apps.folder'",
@@ -708,6 +892,8 @@ class GoogleDriveService
             'q' => implode(' and ', $qParts),
             'pageSize' => 1,
             'fields' => 'files(id,name)',
+            'supportsAllDrives' => 'true',
+            'includeItemsFromAllDrives' => 'true',
         ]);
 
         if (! $search->successful()) {
@@ -733,7 +919,7 @@ class GoogleDriveService
             $payload['parents'] = [$parentId];
         }
 
-        $create = Http::withToken($token)->post('https://www.googleapis.com/drive/v3/files?fields=id,name', $payload);
+        $create = Http::withToken($token)->post('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name', $payload);
 
         if (! $create->successful()) {
             if ($create->status() === 403 || str_contains($create->body(), 'insufficientPermissions')) {
@@ -751,6 +937,11 @@ class GoogleDriveService
         }
 
         return (string) $createdId;
+    }
+
+    private function escapeDriveQuery(string $value): string
+    {
+        return str_replace(['\\', "'"], ['\\\\', "\\'"], $value);
     }
 
     private function assertValidDriveId(string $fileId): void

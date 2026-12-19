@@ -23,14 +23,7 @@ class AdminSettingsController extends Controller
         return Inertia::render('Admin/Settings/Index', [
             'settings' => SiteSetting::getSupportSettings(),
             'adsense' => $adSense->getSettings(),
-            'googleDrive' => [
-                'configured' => $drive->isOAuthConfigured(),
-                'connected' => $drive->isConnected(),
-                'can_upload' => $drive->isConnected() && $drive->hasUploadScope(),
-                'email' => $drive->getConnectedEmail(),
-                'redirect_uri' => config('services.google_drive.redirect_uri'),
-                'folder_id' => config('services.google_drive.folder_id'),
-            ],
+            'googleDrive' => $drive->getStatusSummary(),
             'twoFactor' => [
                 'enabled' => $twoFactorEnabled,
                 'pending' => $twoFactorPending,
